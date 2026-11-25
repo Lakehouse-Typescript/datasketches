@@ -1,0 +1,80 @@
+{
+  "name": "datasketches-typescript",
+  "version": "0.1.0",
+  "description": "A TypeScript port of Apache DataSketches: stochastic streaming algorithms (Theta, Tuple, HLL, CPC, KLL, Quantiles, REQ, t-Digest, Frequent Items, Count-Min, Bloom filter, VarOpt, EBPPS, Density) binary-compatible with the Java, C++ and Python libraries.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "datasketches",
+    "sketch",
+    "streaming",
+    "approximate",
+    "cardinality",
+    "hyperloglog",
+    "hll",
+    "theta",
+    "cpc",
+    "kll",
+    "quantiles",
+    "tdigest",
+    "frequent-items",
+    "count-min",
+    "bloom-filter",
+    "sampling"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:compat": "vitest run -c vitest.compat.config.ts",
+    "coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "compat:setup": "sh compat/setup.sh",
+    "bench": "npm run build && node bench/run.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run check:types && node scripts/smoke.mjs && node scripts/smoke.cjs",
+    "prepublishOnly": "npm run check",
+    "docs:api": "typedoc",
+    "check:types": "tsc -p scripts/consumer/tsconfig.json"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "^5.1.1",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
+    "tsup": "^9.0.0",
+    "typedoc": "^0.28.20",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.1"
+  }
+}

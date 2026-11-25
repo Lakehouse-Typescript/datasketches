@@ -1,0 +1,1 @@
+{"name":"java/doubles_k16_uniform0_compact.sk","type":"double","inputs":null,"expected":{"k":16,"n":0,"numRetained":0,"isEmpty":true,"isEstimationMode":false,"nreFalse":0.10627451165926699,"nreTrue":0.12743568641469125,"serializedSizeBytes":8,"reserialized":"0103081c10000000"}}

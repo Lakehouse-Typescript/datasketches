@@ -1,0 +1,101 @@
+# Cross-language compatibility
+
+Apache DataSketches defines one binary format per sketch family, shared by the Java, C++ and
+Python libraries. This port reads and writes the same formats, so a sketch built in a browser or
+a Node.js service can be merged with sketches built in Spark (Java), Druid, PostgreSQL, BigQuery
+or Python, and the other way around.
+
+## How compatibility is verified
+
+The reference implementation is
+[datasketches-cpp](https://github.com/apache/datasketches-cpp), used through its official Python
+bindings ([`datasketches` on PyPI](https://pypi.org/project/datasketches/)) and, where the bindings
+do not expose something, through small C++ programs compiled against its headers.
+
+Verification happens at three levels:
+
+1. **Hashing.** MurmurHash3_x64_128 is compared with the C++ implementation on every input
+   length from 0 to 70 bytes and several seeds, including negative and 64-bit seeds. The fdlibm
+   logarithm used by HLL is compared bit for bit (as raw IEEE-754 patterns) on more than 4,000
+   inputs across the whole double range.
+2. **Reference to TypeScript** (`test/fixtures/**`, run by `npm test`). Sketches serialized by the
+   reference, including historical formats written by older Java versions, are deserialized here.
+   Their estimates, bounds, ranks, quantiles and contents must equal the reference values exactly
+   (`===`), not just approximately.
+3. **TypeScript to reference** (`compat/**`, run by `npm run test:compat`). Sketches serialized
+   here are deserialized by the reference, which must report identical results.
+
+Deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom filter, and every sketch in
+exact mode) must also serialize to **byte-identical** output when built from the same input as
+the reference.
+
+Randomized sketches (KLL, Quantiles, REQ, VarOpt, EBPPS, Density) cannot produce the same bytes
+as another implementation once a random decision has been made. For those, the guarantee is that
+any serialized state reads back identically in both directions, and that accuracy matches the
+published error bounds.
+
+## Reference versions
+
+Verified against datasketches-cpp `8d09f34` (master, 5.4 development line), datasketches-java
+`9c568c4` (master, 9.2 development line) and the `datasketches` 5.2.0 Python package. Where the
+released Python package lags the C++ sources, this library follows the current C++ sources.
+
+## Where the references disagree, and reference bugs
+
+The port surfaced a number of places where Java and C++ differ from each other, and a few bugs
+in the references. In every case this library reads all images either reference writes; when they
+disagree, it follows C++ unless noted.
+
+| Family           | Finding                                                                                                                                                                                                                                                                                             | Behavior here                                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| CPC              | C++ chooses the compression table for PINNED/SLIDING sketches with 32-bit arithmetic that overflows; Java uses 64-bit. Images differ for lgK >= 21, for lgK 20 above ~4.3M coupons and for lgK 19 beyond ~10^8 items, and C++ cannot serialize some lgK 20 sketches at all.                         | Byte-identical with C++; throws where C++ cannot serialize. Java/C++ divergence documented in `CpcSketch`.                    |
+| Quantiles        | C++ misreads Java "updatable" images whose level bit pattern has gaps (for example n=167, k=16).                                                                                                                                                                                                    | Read as Java writes them.                                                                                                     |
+| Quantiles        | Java rounds natural ranks before ceil/floor: `getQuantile(0.14)` over 1..100 is 15 in C++ and 14 in Java.                                                                                                                                                                                           | Follows C++.                                                                                                                  |
+| KLL, REQ         | Java (and current C++ for KLL) answer queries from a sorted view that includes the exact min and max; the Python 5.2 package does not.                                                                                                                                                              | Follows current C++.                                                                                                          |
+| t-Digest         | Java uses fused multiply-add and never merges into the last centroid, so its quantiles differ in the last bits; the C++ "last item" check is always true.                                                                                                                                           | Byte-identical with C++ (including a correctly rounded logarithm and exact float32 emulation).                                |
+| Bloom filter     | C++ `query_and_update` after `update` loses the dirty flag and then writes an image C++ itself refuses to read.                                                                                                                                                                                     | The flag is kept, so the image stays readable everywhere.                                                                     |
+| VarOpt           | C++ and Java can produce an invalid union result from valid inputs (the check compares against a gadget tau that is NaN at that point); the C++ estimation-mode check also throws on ordinary input through rounding; Java `VarOptItemsUnion.getResult()` can corrupt the union via a shallow copy. | Results are always valid and byte-identical with C++/Java wherever theirs are valid.                                          |
+| Density          | The released Python package reads and writes family id 19; current C++ and Java use 23.                                                                                                                                                                                                             | Writes 23, reads both.                                                                                                        |
+| Count-Min        | Current C++ writes serial version 2 (XXH64 hashing); Python 5.2 writes version 1 with libstdc++-derived row seeds; Java's version 1 uses `java.util.Random` seeds.                                                                                                                                  | Writes version 2 by default; reads and writes version 1 with either seed scheme.                                              |
+| Frequent items   | C++ hashes items with `std::hash`, Java with `hashCode`; map order (and so byte order) follows the hash.                                                                                                                                                                                            | Default hashers reproduce libstdc++ `std::hash` (bytes identical to C++/Python on Linux); `FrequentLongsSketch` follows Java. |
+| Theta            | Current C++ allows lgK down to 4, writes seed hash 0 for empty images and flags single-item images with 0x20; older writers differ.                                                                                                                                                                 | Follows current C++; reads all variants.                                                                                      |
+| Array of doubles | Java never sets the ordered flag on images with at most one entry; C++ does.                                                                                                                                                                                                                        | Follows C++ (one bit differs from Java).                                                                                      |
+
+This library is also stricter than the references when reading: an image whose fields
+contradict each other (for example a CPC coupon count that disagrees with the decoded data, HLL
+registers that disagree with the stored sums, or a KLL `n` that disagrees with its levels) is
+rejected with `SketchFormatError` instead of being accepted and failing later. A seeded fuzz
+suite (`test/robustness`) checks every deserializer against this contract.
+
+## Running the compatibility suite
+
+```bash
+npm run compat:setup   # creates .venv with the reference implementation
+npm run test:compat
+```
+
+Tests that need the C++ headers look for a checkout of datasketches-cpp in the `DATASKETCHES_CPP`
+environment variable; tests that need Java look for the datasketches-java jar in
+`DATASKETCHES_JAVA_JAR` (build one with `compat/build-java-jar.sh`). Missing references are skipped.
+
+## Input hashing rules
+
+To get the same estimate from the same data in every language, values must be presented to the
+hash function as the same bytes. The rules:
+
+| TypeScript input                                | Hashed as                      | Java / C++ equivalent                            |
+| ----------------------------------------------- | ------------------------------ | ------------------------------------------------ |
+| integer `number` (`Number.isInteger`), `bigint` | 8-byte little-endian int64     | `update(long)` / `update(int64_t)`               |
+| non-integer `number`, `NaN`, `±Infinity`        | canonical IEEE-754 double      | `update(double)`                                 |
+| `string`                                        | UTF-8 bytes (empty is ignored) | `update(String)` / `update(std::string)`         |
+| `Uint8Array` / any `ArrayBufferView`            | raw bytes (empty is ignored)   | `update(byte[])` / `update(const void*, size_t)` |
+
+In JavaScript `2.0 === 2`, so an integral double is hashed as an integer. When the other side of
+the pipeline calls `update(double)` with integral values, use `updateDouble(x)`, which always
+hashes the canonical double.
+
+## Numeric limits
+
+Stream lengths and weights are JavaScript numbers, exact up to 2^53 (about 9 × 10^15). Serialized
+sketches whose counts exceed that are rejected with a `SketchFormatError` instead of being read
+with lost precision.

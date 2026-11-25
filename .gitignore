@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build-tsc/
+coverage/
+docs/api/
+compat/out/
+*.log
+.DS_Store
+.venv/
+__pycache__/

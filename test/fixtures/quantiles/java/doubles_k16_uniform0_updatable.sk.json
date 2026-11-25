@@ -1,0 +1,1 @@
+{"name":"doubles_k16_uniform0_updatable.sk","type":"double","gen":{"kind":"uniform","seed":"1000","n":0,"a":-500.0,"b":1000.0},"expected":{"n":0,"k":16,"numRetained":0,"isEmpty":true,"isEstimationMode":false,"reserialized":"0103081e10000000"}}

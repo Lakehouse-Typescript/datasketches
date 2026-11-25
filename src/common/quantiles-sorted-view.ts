@@ -1,0 +1,360 @@
+/*
+ * Sorted view of a quantiles sketch: items in ascending order with cumulative weights.
+ * Port of C++ `quantiles_sorted_view`, shared by KLL, classic Quantiles and REQ sketches.
+ *
+ * Rank and quantile queries follow the DataSketches conventions:
+ *  - inclusive (default): rank(q) = weight of items <= q; quantile(r) = smallest item whose
+ *    inclusive normalized rank >= r.
+ *  - exclusive: rank(q) = weight of items < q; quantile(r) = smallest item whose
+ *    inclusive normalized rank > r.
+ */
+
+import type { Comparator } from './comparator';
+
+/** One entry of a {@link QuantilesSortedView}. */
+export interface SortedViewEntry<T> {
+  /** The item. */
+  item: T;
+  /** Weight of this entry. */
+  weight: number;
+  /** Cumulative weight of all items up to and including (inclusive) or excluding this one. */
+  cumulativeWeight: number;
+}
+
+const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
+
+/**
+ * Read-only sorted view of a quantiles sketch (KLL, classic Quantiles, REQ): the retained items
+ * in ascending order with their cumulative weights. Obtain one with `sketch.getSortedView()`;
+ * building it costs O(n log n) once, after which rank and quantile queries are binary searches.
+ * Repeated queries against an unchanged sketch are faster through a view.
+ */
+export class QuantilesSortedView<T> {
+  private items: T[] = [];
+  private weights: number[] = []; // per-entry weights until converted, then cumulative
+  private totalWeight = 0;
+  private minAdded = false;
+  private readonly comparator: Comparator<T>;
+  private readonly floatingPoint: boolean;
+
+  /**
+   * @param comparator item ordering
+   * @param floatingPoint whether items are floating point numbers (enables NaN checks)
+   */
+  constructor(comparator: Comparator<T>, floatingPoint = false) {
+    this.comparator = comparator;
+    this.floatingPoint = floatingPoint;
+  }
+
+  /**
+   * Adds a sorted run of items `src[start, end)` all having the given weight, merging it
+   * (stably, after existing equal items) with what was added before.
+   * @internal used by sketch implementations
+   */
+  add(src: ArrayLike<T>, start: number, end: number, weight: number): void {
+    if (start >= end) return;
+    const sizeBefore = this.items.length;
+    if (sizeBefore <= (this.minAdded ? 1 : 0)) {
+      for (let i = start; i < end; i++) {
+        this.items.push(src[i]!);
+        this.weights.push(weight);
+      }
+      return;
+    }
+    // std::merge semantics: take from the second range only if strictly less
+    const total = sizeBefore + (end - start);
+    const mItems = new Array<T>(total);
+    const mWeights = new Array<number>(total);
+    let i = 0;
+    let j = start;
+    let k = 0;
+    const cmp = this.comparator;
+    const items = this.items;
+    const weights = this.weights;
+    while (i < sizeBefore && j < end) {
+      if (cmp(src[j]!, items[i]!) < 0) {
+        mItems[k] = src[j]!;
+        mWeights[k++] = weight;
+        j++;
+      } else {
+        mItems[k] = items[i]!;
+        mWeights[k++] = weights[i]!;
+        i++;
+      }
+    }
+    while (i < sizeBefore) {
+      mItems[k] = items[i]!;
+      mWeights[k++] = weights[i++]!;
+    }
+    while (j < end) {
+      mItems[k] = src[j++]!;
+      mWeights[k++] = weight;
+    }
+    this.items = mItems;
+    this.weights = mWeights;
+  }
+
+  /**
+   * Adds the exact minimum item with weight 1 (must be called before any `add`).
+   * @internal
+   */
+  addMin(minItem: T): void {
+    this.items.push(minItem);
+    this.weights.push(1);
+    this.minAdded = true;
+  }
+
+  /**
+   * Converts per-entry weights to cumulative weights.
+   * @internal
+   */
+  convertToCumulative(): void {
+    let total = 0;
+    const w = this.weights;
+    for (let i = 0; i < w.length; i++) {
+      total += w[i]!;
+      w[i] = total;
+    }
+    this.totalWeight = total;
+  }
+
+  /**
+   * Converts per-entry weights to cumulative weights, ensuring the exact maximum item is
+   * present (used by sketches that track min/max separately, together with {@link addMin}).
+   * @internal
+   */
+  convertToCumulativeWithMax(maxItem: T): void {
+    if (this.minAdded) this.weights[1]!--;
+    const last = this.items.length - 1;
+    if (this.comparator(this.items[last]!, maxItem) < 0) {
+      this.weights[last]!--;
+      this.items.push(maxItem);
+      this.weights.push(1);
+    }
+    this.convertToCumulative();
+  }
+
+  /** Number of entries. */
+  size(): number {
+    return this.items.length;
+  }
+
+  /** True if the view has no entries. */
+  isEmpty(): boolean {
+    return this.items.length === 0;
+  }
+
+  /** Total weight (the stream length N for an unweighted sketch). */
+  getTotalWeight(): number {
+    return this.totalWeight;
+  }
+
+  /** Item at the given index (ascending order). */
+  getItem(index: number): T {
+    return this.items[index]!;
+  }
+
+  /** Weight of the entry at the given index. */
+  getWeight(index: number): number {
+    return index === 0 ? this.weights[0]! : this.weights[index]! - this.weights[index - 1]!;
+  }
+
+  /** Cumulative weight at the given index, inclusive or exclusive of the entry itself. */
+  getCumulativeWeight(index: number, inclusive = true): number {
+    return inclusive ? this.weights[index]! : this.weights[index]! - this.getWeight(index);
+  }
+
+  /** Items in ascending order (a copy). */
+  getItems(): T[] {
+    return this.items.slice();
+  }
+
+  /** Cumulative weights aligned with {@link getItems} (a copy). */
+  getCumulativeWeights(): number[] {
+    return this.weights.slice();
+  }
+
+  /** Normalized rank of the given item. */
+  getRank(item: T, inclusive = true): number {
+    if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    const idx = inclusive ? this.upperBoundItem(item) : this.lowerBoundItem(item);
+    if (idx === 0) return 0;
+    return this.weights[idx - 1]! / this.totalWeight;
+  }
+
+  /** Quantile (item) at the given normalized rank in [0, 1]. */
+  getQuantile(rank: number, inclusive = true): T {
+    if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    const x = rank * this.totalWeight;
+    const weight = Math.trunc(inclusive ? Math.ceil(x) : x);
+    const idx = inclusive ? this.lowerBoundWeight(weight) : this.upperBoundWeight(weight);
+    if (idx === this.items.length) return this.items[this.items.length - 1]!;
+    return this.items[idx]!;
+  }
+
+  /**
+   * Cumulative distribution: normalized ranks of each split point, followed by 1.
+   * Split points must be unique and monotonically increasing.
+   */
+  getCDF(splitPoints: readonly T[], inclusive = true): number[] {
+    if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    this.checkSplitPoints(splitPoints);
+    const ranks = new Array<number>(splitPoints.length + 1);
+    for (let i = 0; i < splitPoints.length; i++) ranks[i] = this.getRank(splitPoints[i]!, inclusive);
+    ranks[splitPoints.length] = 1;
+    return ranks;
+  }
+
+  /**
+   * Probability mass of each interval defined by the split points (length = splitPoints + 1).
+   */
+  getPMF(splitPoints: readonly T[], inclusive = true): number[] {
+    const buckets = this.getCDF(splitPoints, inclusive);
+    for (let i = splitPoints.length; i > 0; i--) buckets[i]! -= buckets[i - 1]!;
+    return buckets;
+  }
+
+  /** Iterates entries in ascending order with inclusive cumulative weights. */
+  *[Symbol.iterator](): IterableIterator<SortedViewEntry<T>> {
+    for (let i = 0; i < this.items.length; i++) {
+      yield { item: this.items[i]!, weight: this.getWeight(i), cumulativeWeight: this.weights[i]! };
+    }
+  }
+
+  private checkSplitPoints(splitPoints: readonly T[]): void {
+    const n = splitPoints.length;
+    for (let i = 0; i < n; i++) {
+      if (this.floatingPoint && Number.isNaN(splitPoints[i] as unknown as number)) {
+        throw new RangeError('Values must not be NaN');
+      }
+      if (i < n - 1 && !(this.comparator(splitPoints[i]!, splitPoints[i + 1]!) < 0)) {
+        throw new RangeError(
+          this.floatingPoint
+            ? 'Values must be unique and monotonically increasing'
+            : 'Items must be unique and monotonically increasing',
+        );
+      }
+    }
+  }
+
+  /** first index with items[i] > item */
+  private upperBoundItem(item: T): number {
+    let lo = 0;
+    let hi = this.items.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.comparator(item, this.items[mid]!) < 0) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  /** first index with items[i] >= item */
+  private lowerBoundItem(item: T): number {
+    let lo = 0;
+    let hi = this.items.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.comparator(this.items[mid]!, item) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** first index with cumWeight >= w */
+  private lowerBoundWeight(w: number): number {
+    let lo = 0;
+    let hi = this.weights.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.weights[mid]! < w) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** first index with cumWeight > w */
+  private upperBoundWeight(w: number): number {
+    let lo = 0;
+    let hi = this.weights.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (w < this.weights[mid]!) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+}
+
+/** Minimal interface of a quantiles sketch for the Kolmogorov-Smirnov test. */
+export interface KolmogorovSmirnovSketch<T> {
+  getSortedView(): QuantilesSortedView<T>;
+  getN(): number;
+  getNumRetained(): number;
+  getNormalizedRankError(pmf: boolean): number;
+}
+
+/**
+ * Kolmogorov-Smirnov test between two quantiles sketches of the same type.
+ * Port of C++ `kolmogorov_smirnov`.
+ */
+export const KolmogorovSmirnov = {
+  /** Raw delta area between the two empirical CDFs. */
+  delta<T>(
+    sketch1: KolmogorovSmirnovSketch<T>,
+    sketch2: KolmogorovSmirnovSketch<T>,
+    comparator: Comparator<T>,
+  ): number {
+    const view1 = sketch1.getSortedView();
+    const view2 = sketch2.getSortedView();
+    const n1 = sketch1.getN();
+    const n2 = sketch2.getN();
+    const s1 = view1.size();
+    const s2 = view2.size();
+    let i1 = 0;
+    let i2 = 0;
+    let delta = 0;
+    while (i1 < s1 && i2 < s2) {
+      const w1 = view1.getCumulativeWeight(i1, false) / n1;
+      const w2 = view2.getCumulativeWeight(i2, false) / n2;
+      delta = Math.max(delta, Math.abs(w1 - w2));
+      const a = view1.getItem(i1);
+      const b = view2.getItem(i2);
+      if (comparator(a, b) < 0) i1++;
+      else if (comparator(b, a) < 0) i2++;
+      else {
+        i1++;
+        i2++;
+      }
+    }
+    const w1 = i1 === s1 ? 1 : view1.getCumulativeWeight(i1, false) / n1;
+    const w2 = i2 === s2 ? 1 : view2.getCumulativeWeight(i2, false) / n2;
+    return Math.max(delta, Math.abs(w1 - w2));
+  },
+
+  /** Delta threshold adjusted by the rank error of both sketches, at significance level p. */
+  threshold<T>(sketch1: KolmogorovSmirnovSketch<T>, sketch2: KolmogorovSmirnovSketch<T>, p: number): number {
+    const r1 = sketch1.getNumRetained();
+    const r2 = sketch2.getNumRetained();
+    const alphaFactor = Math.sqrt(-0.5 * Math.log(0.5 * p));
+    const deltaAreaThreshold = alphaFactor * Math.sqrt((r1 + r2) / (r1 * r2));
+    const eps1 = sketch1.getNormalizedRankError(false);
+    const eps2 = sketch2.getNormalizedRankError(false);
+    return deltaAreaThreshold + eps1 + eps2;
+  },
+
+  /**
+   * Returns true if the null hypothesis (both sketches come from the same distribution)
+   * is rejected at significance level p.
+   */
+  test<T>(
+    sketch1: KolmogorovSmirnovSketch<T>,
+    sketch2: KolmogorovSmirnovSketch<T>,
+    p: number,
+    comparator: Comparator<T>,
+  ): boolean {
+    return (
+      KolmogorovSmirnov.delta(sketch1, sketch2, comparator) > KolmogorovSmirnov.threshold(sketch1, sketch2, p)
+    );
+  },
+};

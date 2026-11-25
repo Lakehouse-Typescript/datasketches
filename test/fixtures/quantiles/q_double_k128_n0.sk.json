@@ -1,0 +1,1 @@
+{"name":"q_double_k128_n0.sk","type":"double","inputs":[],"expected":{"k":128,"n":0,"numRetained":0,"isEmpty":true,"isEstimationMode":false,"nreFalse":0.014063188457296672,"nreTrue":0.01710712631493572,"serializedSizeBytes":8,"reserialized":"0103081c80000000"}}

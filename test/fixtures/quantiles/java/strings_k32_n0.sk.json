@@ -1,0 +1,1 @@
+{"name":"strings_k32_n0.sk","type":"string","gen":{"kind":"uniform","seed":"1013","n":0,"a":0.0,"b":100000.0},"expected":{"n":0,"k":32,"numRetained":0,"isEmpty":true,"isEstimationMode":false,"reserialized":"0103081c20000000"}}

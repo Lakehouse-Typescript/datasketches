@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:types
+      - run: npm run docs:api
+      - run: npm audit --omit=dev
+      - run: node scripts/smoke.mjs && node scripts/smoke.cjs
+
+  runtime:
+    name: Built package on Node ${{ matrix.node }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node scripts/smoke.mjs && node scripts/smoke.cjs
+
+  compat:
+    name: Cross-language compatibility (C++ reference)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch reference implementations
+        run: |
+          git clone --depth 1 https://github.com/apache/datasketches-cpp.git ../datasketches-cpp
+          git clone --depth 1 https://github.com/apache/datasketches-java.git ../datasketches-java
+          sh compat/build-java-jar.sh ../datasketches-java ../datasketches-java.jar
+      - run: npm ci
+      - run: sh compat/setup.sh
+      - run: npm run test:compat
+        env:
+          DATASKETCHES_CPP: ${{ github.workspace }}/../datasketches-cpp
+          DATASKETCHES_CPP_DIR: ${{ github.workspace }}/../datasketches-cpp
+          DATASKETCHES_JAVA_JAR: ${{ github.workspace }}/../datasketches-java.jar

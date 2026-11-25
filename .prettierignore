@@ -1,0 +1,7 @@
+dist
+build-tsc
+coverage
+node_modules
+test/fixtures
+docs/api
+package-lock.json

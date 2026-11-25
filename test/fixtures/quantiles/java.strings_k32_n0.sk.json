@@ -1,0 +1,1 @@
+{"name":"java/strings_k32_n0.sk","type":"string","inputs":null,"expected":{"k":32,"n":0,"numRetained":0,"isEmpty":true,"isEstimationMode":false,"nreFalse":0.054156095353741648,"nreTrue":0.065250883398931911,"serializedSizeBytes":8,"reserialized":"0103081c20000000"}}
