@@ -12,25 +12,6 @@ export function ctz32(x: number): number {
   return 31 - Math.clz32(x & -x);
 }
 
-/** Number of trailing zeros in a 64-bit value given as unsigned 32-bit halves (64 for zero). */
-export function ctz64(hi: number, lo: number): number {
-  return lo !== 0 ? ctz32(lo) : 32 + ctz32(hi);
-}
-
-/** Number of leading zeros in a 64-bit bigint value (taken modulo 2^64). */
-export function clz64Big(v: bigint): number {
-  v = BigInt.asUintN(64, v);
-  const hi = Number(v >> 32n);
-  return hi !== 0 ? Math.clz32(hi) : 32 + Math.clz32(Number(v & 0xffffffffn));
-}
-
-/** Number of trailing zeros in a 64-bit bigint value (64 for zero). */
-export function ctz64Big(v: bigint): number {
-  v = BigInt.asUintN(64, v);
-  const lo = Number(v & 0xffffffffn);
-  return lo !== 0 ? ctz32(lo) : 32 + ctz32(Number(v >> 32n));
-}
-
 /** Population count of an unsigned 32-bit value. */
 export function popcount32(x: number): number {
   x = x - ((x >>> 1) & 0x55555555);
@@ -43,27 +24,7 @@ export function popcount32(x: number): number {
 export function log2Floor(n: number): number {
   if (n <= 1) return 0;
   if (n <= 0xffffffff) return 31 - Math.clz32(n >>> 0);
-  return Math.floor(Math.log2(n));
-}
-
-/** True if n is a positive integral power of two. */
-export function isPowerOf2(n: number): boolean {
-  if (!Number.isInteger(n) || n <= 0) return false;
-  if (n <= 0xffffffff) return (n & (n - 1)) === 0;
-  return Number.isInteger(Math.log2(n));
-}
-
-/** Smallest power of two >= n, for n <= 2^31. Returns 1 for n <= 1. */
-export function ceilingPowerOf2(n: number): number {
-  if (n <= 1) return 1;
-  if (n > 0x80000000) throw new RangeError(`ceilingPowerOf2 argument too large: ${n}`);
-  return 2 ** (32 - Math.clz32((Math.ceil(n) - 1) >>> 0));
-}
-
-/** Largest power of two <= n (n >= 1). Returns 1 for n <= 1. */
-export function floorPowerOf2(n: number): number {
-  if (n <= 1) return 1;
-  return 2 ** log2Floor(n);
+  return 32 + log2Floor(Math.floor(n / 4294967296)); // exact for integers up to 2^53
 }
 
 /**

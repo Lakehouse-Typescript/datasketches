@@ -139,3 +139,25 @@ describe('value hashing', () => {
     }
   });
 });
+
+describe('int64 hashing of negative numbers', () => {
+  it('matches the bigint path when the low word is zero (borrow into the high word)', () => {
+    const [sh, sl] = seedToHiLo(9001n);
+    const a = newHashWords();
+    const b = newHashWords();
+    const values = [
+      -(2 ** 32),
+      -(2 ** 33),
+      -(2 ** 52),
+      -(2 ** 53),
+      -3 * 2 ** 32,
+      -(2 ** 32) + 1,
+      -(2 ** 32) - 1,
+    ];
+    for (const v of values) {
+      hashInt64Number(v, sh, sl, a);
+      hashBigInt(BigInt(v), sh, sl, b);
+      expect(Array.from(a), String(v)).toEqual(Array.from(b));
+    }
+  });
+});

@@ -32,10 +32,10 @@ describe('density fixtures from C++', () => {
       p.weight,
     ]);
     expect(points).toEqual(exp.points);
-    // Math.exp (V8) and glibc exp may differ in the last bit, so allow a few ulps
+    // exact: the kernel uses the correctly rounded exp from src/common/cr-math.ts
     for (const [q, est] of exp.estimates as [number[], number][]) {
       const got = sk.getEstimate(q);
-      expect(Math.abs(got - est), JSON.stringify(q)).toBeLessThanOrEqual(Math.abs(est) * 1e-14);
+      expect(got, JSON.stringify(q)).toBe(est);
     }
     expect(sk.serialize()).toEqual(bytes);
     expect(sk.getSerializedSizeBytes()).toBe(bytes.length);
@@ -73,7 +73,7 @@ describe('density fixtures from the released Python package (legacy family id 19
     expect(sk.isEstimationMode()).toBe(exp.estimation_mode);
     expect(Array.from(sk, (p) => [Array.from(p.point), p.weight])).toEqual(exp.points);
     for (const [q, est] of exp.estimates as [number[], number][]) {
-      expect(Math.abs(sk.getEstimate(q) - est)).toBeLessThanOrEqual(Math.abs(est) * 1e-14);
+      expect(sk.getEstimate(q)).toBe(est);
     }
     // re-serialized with the current family id 23, otherwise identical
     const out = sk.serialize();

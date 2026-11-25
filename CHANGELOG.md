@@ -21,5 +21,8 @@ All notable changes to this project are documented here. The format follows
 - Cross-language verification against datasketches-cpp, datasketches-java and the Python package:
   byte-identical serialization for deterministic sketches and exact query results both ways.
 - A seeded fuzz suite covering every deserializer.
-- ESM and CommonJS builds, type definitions with internal members stripped, API reference via
-  TypeDoc, benchmarks.
+- Correctly rounded `exp`, `log` and `pow`, so every result is bit-identical on every JavaScript
+  engine (verified on Node.js 18-24, Deno, Bun and Chromium).
+- ESM and CommonJS builds, per-family subpath exports (`datasketches-typescript/hll`, ...) and
+  code-split ESM chunks so bundlers drop unused families, type definitions with internal members
+  stripped, API reference via TypeDoc, benchmarks.

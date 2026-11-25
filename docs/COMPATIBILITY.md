@@ -40,6 +40,30 @@ Verified against datasketches-cpp `8d09f34` (master, 5.4 development line), data
 `9c568c4` (master, 9.2 development line) and the `datasketches` 5.2.0 Python package. Where the
 released Python package lags the C++ sources, this library follows the current C++ sources.
 
+## Floating-point functions and engine independence
+
+Several estimates and bounds depend on `exp`, `log` and `pow`. ECMAScript leaves the accuracy of
+`Math.exp`, `Math.log` and `Math.pow` unspecified, and they really do differ: V8's `Math.exp` misses
+the correctly rounded result in about 5% of cases, and Node 22's `Math.pow` in about 8% (Node 24
+changed its implementation). Using them would make results depend on the JavaScript engine and
+its version.
+
+This library instead uses correctly rounded implementations (`src/common/cr-math.ts`): double-double
+evaluation rounded once, with exact bigint arithmetic for integer powers, whose results can fall
+exactly on a rounding midpoint. They agree with an exact reference on every one of 210,000 test
+vectors. As a result:
+
+- Every result is bit-identical on every JavaScript engine. CI checks a fingerprint of results from
+  all families (`scripts/determinism.mjs`); it is identical on Node.js 18, 20, 22 and 24, Deno and
+  Bun (JavaScriptCore).
+- Results equal the C++ reference wherever its C library is correctly rounded. glibc 2.43 is not,
+  for about 0.04% of `exp`, 0.01% of `log` and 0.15% of `pow` evaluations, and its results also
+  depend on the CPU features it detects; other C libraries differ further. In those rare cases a
+  C++ value can be 1 ulp from the correctly rounded value computed here. One fixture hits such a
+  case and is documented in its test.
+- HLL is the exception by design: like the reference, it uses fdlibm's logarithm (Java's
+  `StrictMath.log`), which is ported bit for bit.
+
 ## Where the references disagree, and reference bugs
 
 The port surfaced a number of places where Java and C++ differ from each other, and a few bugs

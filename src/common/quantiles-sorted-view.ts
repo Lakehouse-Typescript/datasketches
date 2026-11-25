@@ -9,6 +9,7 @@
  *    inclusive normalized rank > r.
  */
 
+import { crLog } from './cr-math';
 import type { Comparator } from './comparator';
 
 /** One entry of a {@link QuantilesSortedView}. */
@@ -336,7 +337,7 @@ export const KolmogorovSmirnov = {
   threshold<T>(sketch1: KolmogorovSmirnovSketch<T>, sketch2: KolmogorovSmirnovSketch<T>, p: number): number {
     const r1 = sketch1.getNumRetained();
     const r2 = sketch2.getNumRetained();
-    const alphaFactor = Math.sqrt(-0.5 * Math.log(0.5 * p));
+    const alphaFactor = Math.sqrt(-0.5 * crLog(0.5 * p));
     const deltaAreaThreshold = alphaFactor * Math.sqrt((r1 + r2) / (r1 * r2));
     const eps1 = sketch1.getNormalizedRankError(false);
     const eps2 = sketch2.getNormalizedRankError(false);

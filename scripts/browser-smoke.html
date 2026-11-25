@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>datasketches-typescript browser smoke test</title>
+  </head>
+  <body>
+    <!--
+      Runs the same checks as scripts/smoke.mjs against the built ESM bundle in a real browser.
+      Serve the repository root over HTTP (e.g. `python3 -m http.server`) after `npm run build`
+      and open /scripts/browser-smoke.html; the result appears below and in document.title.
+    -->
+    <pre id="out">running…</pre>
+    <script type="module">
+      const out = document.getElementById('out');
+      try {
+        const ds = await import('../dist/index.js');
+        const code = await (await fetch('./smoke-cases.cjs')).text();
+        const module = { exports: {} };
+        new Function('module', 'exports', code)(module, module.exports);
+        const exports = module.exports(ds);
+        const hll = await import('../dist/hll.js');
+        if (hll.HllSketch !== ds.HllSketch) throw new Error('subpath class identity');
+        out.textContent = `PASS: all families round-trip in ${navigator.userAgent} (${exports} exports)`;
+        document.title = 'PASS';
+      } catch (e) {
+        out.textContent = `FAIL: ${e && e.stack ? e.stack : e}`;
+        document.title = 'FAIL';
+      }
+    </script>
+  </body>
+</html>

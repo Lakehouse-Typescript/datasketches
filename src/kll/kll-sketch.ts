@@ -6,6 +6,8 @@
  * KllDoublesSketch / KllLongsSketch / KllItemsSketch (compact form).
  */
 
+import { crPow } from '../common/cr-math';
+import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import { QuantilesSortedView, type KolmogorovSmirnovSketch } from '../common/quantiles-sorted-view';
@@ -78,7 +80,7 @@ function checkK(k: number): void {
 }
 
 function formatPercent(x: number): string {
-  return String(Number((x * 100).toPrecision(3)));
+  return formatDouble(x * 100, 3);
 }
 
 /**
@@ -371,7 +373,7 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    * @param pmf - if true, the "double-sided" error for PMF queries
    */
   static getNormalizedRankError(k: number, pmf: boolean): number {
-    return pmf ? 2.446 / Math.pow(k, 0.9433) : 2.296 / Math.pow(k, 0.9723);
+    return pmf ? 2.446 / crPow(k, 0.9433) : 2.296 / crPow(k, 0.9723);
   }
 
   /**

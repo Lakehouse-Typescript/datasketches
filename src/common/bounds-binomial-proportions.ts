@@ -9,6 +9,7 @@
  * The bounds use formula 26.5.22 of Abramowitz and Stegun (an approximation to the inverse of
  * the incomplete beta function).
  */
+import { crExp, crPow } from './cr-math';
 
 function checkInputs(n: number, k: number): void {
   if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(k) || k < 0) {
@@ -56,24 +57,24 @@ function abramowitzStegunFormula26p5p22(a: number, b: number, yp: number): numbe
   const term2 = 1.0 / b2m1 - 1.0 / a2m1;
   const term3 = lambda + 5.0 / 6.0 - 2.0 / (3.0 * h);
   const w = term1 - term2 * term3;
-  const xp = a / (a + b * Math.exp(2.0 * w));
+  const xp = a / (a + b * crExp(2.0 * w));
   return xp;
 }
 
 function exactUpperBoundOnPKEqZero(n: number, delta: number): number {
-  return 1.0 - Math.pow(delta, 1.0 / n);
+  return 1.0 - crPow(delta, 1.0 / n);
 }
 
 function exactLowerBoundOnPKEqN(n: number, delta: number): number {
-  return Math.pow(delta, 1.0 / n);
+  return crPow(delta, 1.0 / n);
 }
 
 function exactLowerBoundOnPKEq1(n: number, delta: number): number {
-  return 1.0 - Math.pow(1.0 - delta, 1.0 / n);
+  return 1.0 - crPow(1.0 - delta, 1.0 / n);
 }
 
 function exactUpperBoundOnPKEqMinusOne(n: number, delta: number): number {
-  return Math.pow(1.0 - delta, 1.0 / n);
+  return crPow(1.0 - delta, 1.0 / n);
 }
 
 /** Confidence intervals for binomial proportions (approximate Clopper-Pearson intervals). */

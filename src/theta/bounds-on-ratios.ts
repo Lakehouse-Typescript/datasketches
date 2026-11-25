@@ -80,7 +80,8 @@ export const BoundsOnRatiosInSampledSets = {
 } as const;
 
 function checkThetas(thetaA: bigint, thetaB: bigint): void {
-  if (thetaB > thetaA) throw new RangeError('theta_a must be <= theta_b');
+  // (the C++ reference reports this condition as "theta_a must be <= theta_b", which is reversed)
+  if (thetaB > thetaA) throw new RangeError('the theta of B must be <= the theta of A');
 }
 
 function countLessThanTheta64(sketch: ThetaSetOpInput<unknown>, theta: bigint): number {
@@ -108,7 +109,8 @@ function counts(sketchA: ThetaSetOpInput<unknown>, sketchB: ThetaSetOpInput<unkn
 
 /**
  * Bounds on the ratio B / A of two Theta (or Tuple) sketches, where B is a subset of A obtained
- * by intersecting A with another sketch. The theta of A must not be greater than the theta of B.
+ * by intersecting A with another sketch, so the theta of B is never greater than the theta of A.
+ * @throws RangeError if the theta of B is greater than the theta of A
  * The bounds are for a confidence interval of about 95% (2 standard deviations).
  */
 export const BoundsOnRatiosInThetaSketchedSets = {

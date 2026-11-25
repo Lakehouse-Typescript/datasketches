@@ -555,35 +555,6 @@ export function murmurHash3Word64(
   out[3] = h2Hi;
 }
 
-/**
- * Specialized MurmurHash3_x64_128 of two 64-bit little-endian words (16 bytes, one full block).
- */
-export function murmurHash3Words128(
-  aHi: number,
-  aLo: number,
-  bHi: number,
-  bLo: number,
-  seedHi: number,
-  seedLo: number,
-  out: Hash128Words,
-): void {
-  const buf = scratch16;
-  writeU32LE(buf, 0, aLo);
-  writeU32LE(buf, 4, aHi);
-  writeU32LE(buf, 8, bLo);
-  writeU32LE(buf, 12, bHi);
-  murmurHash3Words(buf, 0, 16, seedHi, seedLo, out);
-}
-
-const scratch16 = new Uint8Array(16);
-
-function writeU32LE(buf: Uint8Array, off: number, v: number): void {
-  buf[off] = v & 0xff;
-  buf[off + 1] = (v >>> 8) & 0xff;
-  buf[off + 2] = (v >>> 16) & 0xff;
-  buf[off + 3] = (v >>> 24) & 0xff;
-}
-
 /** Convenience result type of {@link murmurHash3}. */
 export interface Hash128 {
   h1: bigint;

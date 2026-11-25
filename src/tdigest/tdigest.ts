@@ -10,8 +10,9 @@
  * identical to the C++ library's for the same input.
  */
 
+import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
-import { correctlyRoundedLog } from '../common/cr-log';
+import { crLog } from '../common/cr-math';
 import { stableSortByMean } from './sort';
 
 const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
@@ -64,21 +65,6 @@ function checkK(k: number): void {
   if (!Number.isInteger(k) || k < 10 || k > 65535) {
     throw new RangeError(`k must be an integer between 10 and 65535, got ${k}`);
   }
-}
-
-/** Formats a number like C++ `operator<<` for floating point values (6 significant digits). */
-function formatNumber(x: number): string {
-  if (!Number.isFinite(x)) return Number.isNaN(x) ? 'nan' : x > 0 ? 'inf' : '-inf';
-  if (x === 0) return Object.is(x, -0) ? '-0' : '0';
-  const exp = Math.floor(Math.log10(Math.abs(x)));
-  if (exp < -5 || exp >= 6) {
-    const [m, e] = x.toExponential(5).split('e') as [string, string];
-    const mm = m.replace(/\.?0+$/, '');
-    const en = Number(e);
-    return `${mm}e${en < 0 ? '-' : '+'}${String(Math.abs(en)).padStart(2, '0')}`;
-  }
-  const s = x.toPrecision(6);
-  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
 }
 
 /**
@@ -254,7 +240,7 @@ export abstract class TDigestBase {
     const weights = this.weights;
     // scale function K_2: normalizer(2k, n) = compression / (4 * log(n / compression) + 24)
     const compression = 2 * this.k;
-    const normalizer = compression / (4 * correctlyRoundedLog(cw / compression) + 24);
+    const normalizer = compression / (4 * crLog(cw / compression) + 24);
     means[0] = scratchMeans[0]!;
     weights[0] = scratchWeights[0]!;
     let last = 0;
@@ -531,20 +517,20 @@ export abstract class TDigestBase {
     lines.push(`   Total Weight       : ${this.getTotalWeight()}`);
     lines.push(`   Reverse Merge      : ${this.reverseMerge}`);
     if (!this.isEmpty()) {
-      lines.push(`   Min                : ${formatNumber(this.min)}`);
-      lines.push(`   Max                : ${formatNumber(this.max)}`);
+      lines.push(`   Min                : ${formatDouble(this.min)}`);
+      lines.push(`   Max                : ${formatDouble(this.max)}`);
     }
     lines.push('### End t-Digest summary');
     if (printCentroids) {
       if (this.numCentroids > 0) {
         lines.push('Centroids:');
         for (let i = 0; i < this.numCentroids; i++) {
-          lines.push(`${i}: ${formatNumber(this.means[i]!)}, ${this.weights[i]}`);
+          lines.push(`${i}: ${formatDouble(this.means[i]!)}, ${this.weights[i]}`);
         }
       }
       if (this.numBuffered > 0) {
         lines.push('Buffer:');
-        for (let i = 0; i < this.numBuffered; i++) lines.push(`${i}: ${formatNumber(this.buffer[i]!)}`);
+        for (let i = 0; i < this.numBuffered; i++) lines.push(`${i}: ${formatDouble(this.buffer[i]!)}`);
       }
     }
     return lines.join('\n') + '\n';

@@ -120,6 +120,31 @@ describe('BoundsOnRatiosInThetaSketchedSets', () => {
     expect(() => BoundsOnRatiosInThetaSketchedSets.estimateOfBOverA(i, sketchOf(0, 10))).toThrow(RangeError);
   });
 
+  it('counts A below the theta of B when B was intersected with a coarser sketch', () => {
+    // A (lgK 12) and a coarser sketch C (lgK 8): B = A ∩ C has C's smaller theta, so only A's
+    // entries below theta(B) may be counted against B
+    const a = new UpdateThetaSketch({ lgK: 12 });
+    const c = new UpdateThetaSketch({ lgK: 8 });
+    for (let i = 0; i < 100_000; i++) a.update(i);
+    for (let i = 50_000; i < 150_000; i++) c.update(i);
+    const inter = new ThetaIntersection();
+    inter.update(a);
+    inter.update(c);
+    const b = inter.getResult();
+    expect(b.getTheta64()).toBeLessThan(a.getTheta64());
+    let below = 0;
+    for (const h of a.compact()) if (h < b.getTheta64()) below++;
+    expect(BoundsOnRatiosInThetaSketchedSets.estimateOfBOverA(a, b)).toBe(b.getNumRetained() / below);
+    const lb = BoundsOnRatiosInThetaSketchedSets.lowerBoundForBOverA(a, b);
+    const ub = BoundsOnRatiosInThetaSketchedSets.upperBoundForBOverA(a, b);
+    expect(lb).toBeLessThanOrEqual(0.5);
+    expect(ub).toBeGreaterThanOrEqual(0.5);
+    // the reversed order is invalid, with an accurate message
+    expect(() => BoundsOnRatiosInThetaSketchedSets.estimateOfBOverA(b, a)).toThrow(
+      /the theta of B must be <= the theta of A/,
+    );
+  });
+
   it('special cases', () => {
     const empty = new UpdateThetaSketch();
     expect(BoundsOnRatiosInThetaSketchedSets.lowerBoundForBOverA(empty, empty)).toBe(0);

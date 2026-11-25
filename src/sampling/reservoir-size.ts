@@ -2,12 +2,13 @@
  * Compact 16-bit encoding of reservoir sizes used by serialization version 1 of the Reservoir
  * sketches. Ported from Java org.apache.datasketches.sampling.ReservoirSize.
  */
+import { crLog, crPow } from '../common/cr-math';
 
 /** Number of bins per power-of-two octave. */
 export const BINS_PER_OCTAVE = 2048;
 
 const INV_BINS_PER_OCTAVE = 1.0 / BINS_PER_OCTAVE;
-const INV_LN_2 = 1.0 / Math.log(2.0);
+const INV_LN_2 = 1.0 / crLog(2.0);
 const EXPONENT_MASK = 0x1f;
 const EXPONENT_SHIFT = 11;
 const INDEX_MASK = 0x07ff;
@@ -34,7 +35,7 @@ export function computeReservoirSize(k: number): number {
   }
 
   // mantissa is scalar in range [1,2); can reconstruct k as m * 2^p
-  const m = Math.pow(2.0, Math.log(k) * INV_LN_2 - p);
+  const m = crPow(2.0, crLog(k) * INV_LN_2 - p);
 
   // Convert to index offset: ceil(m * BPO) - BPO
   const i = Math.floor(m * BINS_PER_OCTAVE) - BINS_PER_OCTAVE + 1;

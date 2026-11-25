@@ -7,6 +7,7 @@
  * true ICON mapping from C to N_hat.
  */
 
+import { crPow } from '../common/cr-math';
 import { ICON_POLYNOMIAL_COEFFICIENTS } from './estimator-data';
 
 const ICON_MIN_LOG_K = 4;
@@ -29,7 +30,7 @@ function evaluatePolynomial(coefficients: Float64Array, start: number, num: numb
  * including the rare (< 0.1%, only for lgK >= 12) cases in which libm implementations differ by an ulp.
  */
 function iconExponentialApproximation(k: number, c: number): number {
-  return 0.7940236163830469 * k * Math.pow(2.0, c / k);
+  return 0.7940236163830469 * k * crPow(2.0, c / k);
 }
 
 /** ICON estimate of the number of distinct items given `c` coupons (C++ `compute_icon_estimate`). */

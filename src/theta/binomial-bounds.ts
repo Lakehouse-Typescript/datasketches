@@ -3,6 +3,7 @@
  * retained samples and the sampling probability theta.
  * Port of datasketches-cpp common/include/binomial_bounds.hpp (Java thetacommon/BinomialBoundsN).
  */
+import { crLog, crPow } from '../common/cr-math';
 
 const DELTA_OF_NUM_STD_DEVS = [
   0.5, // not actually using this value
@@ -780,7 +781,7 @@ function contClassicUb(numSamples: number, theta: number, numStdDevs: number): n
 function specialNStar(numSamples: number, p: number, delta: number): number {
   const q = 1.0 - p;
   if (numSamples / p >= 500.0) throw new RangeError('out of range');
-  let curTerm = Math.pow(p, numSamples); // curTerm = posteriorProbability (k, k, p)
+  let curTerm = crPow(p, numSamples); // curTerm = posteriorProbability (k, k, p)
   if (curTerm <= 1e-100) throw new Error('out of range'); // sanity check for non-use of logarithms
   let tot = curTerm;
   let m = numSamples;
@@ -797,7 +798,7 @@ function specialNStar(numSamples: number, p: number, delta: number): number {
 function specialNPrimeB(numSamples: number, p: number, delta: number): number {
   const q = 1.0 - p;
   const oneMinusDelta = 1.0 - delta;
-  let curTerm = Math.pow(p, numSamples); // curTerm = posteriorProbability (k, k, p)
+  let curTerm = crPow(p, numSamples); // curTerm = posteriorProbability (k, k, p)
   if (curTerm <= 1e-100) throw new Error('out of range'); // sanity check for non-use of logarithms
   let tot = curTerm;
   let m = numSamples;
@@ -822,7 +823,7 @@ function computeApproxBinomialLowerBound(numSamples: number, theta: number, numS
   if (numSamples === 0) return 0;
   if (numSamples === 1) {
     const delta = DELTA_OF_NUM_STD_DEVS[numStdDevs]!;
-    const rawLb = Math.log(1 - delta) / Math.log(1 - theta);
+    const rawLb = crLog(1 - delta) / crLog(1 - theta);
     return Math.floor(rawLb); // round down
   }
   if (numSamples > 120) {
@@ -854,7 +855,7 @@ function computeApproxBinomialUpperBound(numSamples: number, theta: number, numS
   if (theta === 1) return numSamples;
   if (numSamples === 0) {
     const delta = DELTA_OF_NUM_STD_DEVS[numStdDevs]!;
-    const rawUb = Math.log(delta) / Math.log(1 - theta);
+    const rawUb = crLog(delta) / crLog(1 - theta);
     return Math.ceil(rawUb); // round up
   }
   if (numSamples > 120) {

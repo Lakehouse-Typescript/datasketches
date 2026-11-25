@@ -19,6 +19,146 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./common": {
+      "import": {
+        "types": "./dist/common.d.ts",
+        "default": "./dist/common.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./theta": {
+      "import": {
+        "types": "./dist/theta.d.ts",
+        "default": "./dist/theta.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./tuple": {
+      "import": {
+        "types": "./dist/tuple.d.ts",
+        "default": "./dist/tuple.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./hll": {
+      "import": {
+        "types": "./dist/hll.d.ts",
+        "default": "./dist/hll.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./cpc": {
+      "import": {
+        "types": "./dist/cpc.d.ts",
+        "default": "./dist/cpc.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./kll": {
+      "import": {
+        "types": "./dist/kll.d.ts",
+        "default": "./dist/kll.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./quantiles": {
+      "import": {
+        "types": "./dist/quantiles.d.ts",
+        "default": "./dist/quantiles.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./req": {
+      "import": {
+        "types": "./dist/req.d.ts",
+        "default": "./dist/req.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./tdigest": {
+      "import": {
+        "types": "./dist/tdigest.d.ts",
+        "default": "./dist/tdigest.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./frequencies": {
+      "import": {
+        "types": "./dist/frequencies.d.ts",
+        "default": "./dist/frequencies.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./count": {
+      "import": {
+        "types": "./dist/count.d.ts",
+        "default": "./dist/count.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./filters": {
+      "import": {
+        "types": "./dist/filters.d.ts",
+        "default": "./dist/filters.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./sampling": {
+      "import": {
+        "types": "./dist/sampling.d.ts",
+        "default": "./dist/sampling.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./density": {
+      "import": {
+        "types": "./dist/density.d.ts",
+        "default": "./dist/density.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,7 +189,7 @@
     "sampling"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -60,15 +200,17 @@
     "format:check": "prettier --check .",
     "compat:setup": "sh compat/setup.sh",
     "bench": "npm run build && node bench/run.mjs",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run check:types && node scripts/smoke.mjs && node scripts/smoke.cjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run check:package",
     "prepublishOnly": "npm run check",
     "docs:api": "typedoc",
-    "check:types": "tsc -p scripts/consumer/tsconfig.json"
+    "check:types": "tsc -p scripts/consumer/tsconfig.json",
+    "check:package": "npm run check:types && node scripts/smoke.mjs && node scripts/smoke.cjs && node scripts/smoke-subpaths.mjs && node scripts/check-treeshake.mjs && node scripts/determinism.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^5.1.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "prettier": "^3.10.1",
     "tsup": "^9.0.0",

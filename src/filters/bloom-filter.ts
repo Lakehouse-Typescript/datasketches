@@ -5,6 +5,7 @@
  * shared by C++, Java and Python (family 21, serial version 1).
  */
 
+import { crLog } from '../common/cr-math';
 import { ByteReader, SketchFormatError } from '../common/byte-io';
 import type { SketchInput } from '../common/hash';
 import { popcount32 } from '../common/bits';
@@ -189,14 +190,14 @@ export class BloomFilter {
   static suggestNumHashes(a: number, b?: number): number {
     if (b === undefined) {
       validateAccuracyInputs(100, a); // 100 is an arbitrary valid number of items
-      return Math.ceil(-Math.log(a) / Math.log(2.0)) + 0; // + 0 turns -0 into 0
+      return Math.ceil(-crLog(a) / crLog(2.0)) + 0; // + 0 turns -0 into 0
     }
     if (!(a > 0)) throw new RangeError('maximum number of distinct items must be strictly positive');
     if (!(b > 0)) throw new RangeError('number of bits in the filter must be strictly positive');
     if (b > MAX_FILTER_SIZE_BITS) {
       throw new RangeError(`number of bits in the filter must not exceed ${MAX_FILTER_SIZE_BITS}`);
     }
-    return Math.min(MAX_NUM_HASHES, Math.max(1, Math.ceil((b / a) * Math.log(2.0))));
+    return Math.min(MAX_NUM_HASHES, Math.max(1, Math.ceil((b / a) * crLog(2.0))));
   }
 
   /**
@@ -208,9 +209,7 @@ export class BloomFilter {
    */
   static suggestNumFilterBits(maxDistinctItems: number, targetFalsePositiveProb: number): number {
     validateAccuracyInputs(maxDistinctItems, targetFalsePositiveProb);
-    return (
-      Math.ceil((-maxDistinctItems * Math.log(targetFalsePositiveProb)) / (Math.log(2.0) * Math.log(2.0))) + 0
-    );
+    return Math.ceil((-maxDistinctItems * crLog(targetFalsePositiveProb)) / (crLog(2.0) * crLog(2.0))) + 0;
   }
 
   /**

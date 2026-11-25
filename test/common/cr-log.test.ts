@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { correctlyRoundedLog } from '../../src/common/cr-log';
+import { crLog as correctlyRoundedLog } from '../../src/common/cr-math';
 
 const fixture = JSON.parse(
   readFileSync(new URL('../fixtures/common/log_vectors.json', import.meta.url), 'utf8'),

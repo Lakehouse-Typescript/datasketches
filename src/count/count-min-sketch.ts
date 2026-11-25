@@ -6,6 +6,7 @@
  * images (written by earlier releases) are read and written with their legacy hashing.
  */
 
+import { crExp, crLog } from '../common/cr-math';
 import { checkOptions } from '../common/options';
 import { ByteReader, SketchFormatError } from '../common/byte-io';
 import type { SketchInput } from '../common/hash';
@@ -249,7 +250,7 @@ export class CountMinSketch {
    */
   static suggestNumBuckets(relativeError: number): number {
     if (!(relativeError >= 0)) throw new RangeError('Relative error must be at least 0.');
-    return Math.ceil(Math.exp(1.0) / relativeError);
+    return Math.ceil(crExp(1.0) / relativeError);
   }
 
   /**
@@ -261,7 +262,7 @@ export class CountMinSketch {
     if (!(confidence >= 0 && confidence <= 1)) {
       throw new RangeError('Confidence must be between 0 and 1.0 (inclusive).');
     }
-    return Math.max(1, Math.min(Math.ceil(Math.log(1.0 / (1.0 - confidence))), MAX_NUM_HASHES));
+    return Math.max(1, Math.min(Math.ceil(crLog(1.0 / (1.0 - confidence))), MAX_NUM_HASHES));
   }
 
   /** Number of hash functions (rows). */
@@ -291,7 +292,7 @@ export class CountMinSketch {
 
   /** Relative error epsilon = e / numBuckets: estimates exceed true weights by at most epsilon * total. */
   getRelativeError(): number {
-    return Math.exp(1.0) / this.numBuckets;
+    return crExp(1.0) / this.numBuckets;
   }
 
   /** Total weight inserted: the sum of the absolute values of all update weights. */

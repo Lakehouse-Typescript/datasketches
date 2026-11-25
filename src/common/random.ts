@@ -88,12 +88,3 @@ export function randomInt(random: RandomSource, n: number): number {
 export function randomBit(random: RandomSource): number {
   return random.nextDouble() < 0.5 ? 0 : 1;
 }
-
-/** Uniform double in the open interval (0, 1), never returning 0. */
-export function randomDoubleExclusiveZero(random: RandomSource): number {
-  let r: number;
-  do {
-    r = random.nextDouble();
-  } while (r === 0);
-  return r;
-}

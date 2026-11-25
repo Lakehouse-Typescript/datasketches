@@ -36,6 +36,9 @@ Families: `theta`, `tuple`, `hll`, `cpc`, `kll`, `quantiles`, `req`, `tdigest`, 
 - No runtime dependencies.
 - TSDoc (`/** ... */`) on every exported class, method and type, written for users.
   Mention the C++/Java source a file was ported from in a short header comment.
+- Never use `Math.exp`, `Math.log`, `Math.pow` (or `log2`, `log10`, ...) in library code: their
+  accuracy is engine-dependent. Use `crExp`, `crLog`, `crPow` from `src/common/cr-math.ts`
+  (enforced by lint). `Math.sqrt` and basic arithmetic are exactly rounded and fine.
 - Keep hot paths allocation-free: typed arrays (`Uint8Array`, `Uint32Array`, `Float64Array`,
   `BigUint64Array`) for internal storage, no closures or temporary objects per update.
 

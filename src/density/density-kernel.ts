@@ -2,6 +2,7 @@
  * Kernel functions for the density sketch.
  * Ported from C++ density/include/density_sketch.hpp (`gaussian_kernel`).
  */
+import { crExp } from '../common/cr-math';
 
 /**
  * A kernel function K(a, b) >= 0 measuring the similarity of two points of the same dimension.
@@ -34,13 +35,13 @@ export class GaussianKernel implements DensityKernel {
         const d = fround(a[i]! - b[i]!);
         sum = fround(sum + fround(d * d));
       }
-      return fround(Math.exp(-sum));
+      return fround(crExp(-sum));
     }
     let sum = 0.0;
     for (let i = 0; i < len; ++i) {
       const d = a[i]! - b[i]!;
       sum += d * d;
     }
-    return Math.exp(-sum);
+    return crExp(-sum);
   }
 }

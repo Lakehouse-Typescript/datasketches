@@ -144,9 +144,9 @@ describe('bounds helpers match C++ exactly', () => {
     }
   });
 
-  // These go through Math.exp / Math.pow, which in V8 (fdlibm) and glibc may differ in the last
-  // bit, so a few values differ by an ulp or two (the C++ values are libm-dependent themselves).
-  // Everything else must be exact.
+  // These go through exp / pow. The library uses correctly rounded versions (src/common/cr-math.ts)
+  // so results are identical on every JavaScript engine; glibc, which produced the fixtures, is
+  // not correctly rounded for a few inputs. Only the documented cases below may differ.
   function close(actual: number, expected: number, label: string, mismatches: string[]): void {
     if (actual === expected) return;
     mismatches.push(label);
@@ -170,7 +170,9 @@ describe('bounds helpers match C++ exactly', () => {
       );
       expect(BoundsBinomialProportions.estimateUnknownP(n, k)).toBe(est);
     }
-    expect(mismatches.length).toBeLessThanOrEqual(10);
+    // glibc exp(0.7754217512211915) = 2.1715077701369854, 1 ulp above the correctly rounded
+    // 2.171507770136985 (verified with 60-digit arithmetic), so the C++ value is off by 1 ulp
+    expect(mismatches).toEqual(['ub 37 10 2.3']);
     for (const [x, erf, cdf] of b.erf) {
       expect(BoundsBinomialProportions.erf(x)).toBe(erf);
       expect(BoundsBinomialProportions.normalCdf(x)).toBe(cdf);
@@ -184,6 +186,6 @@ describe('bounds helpers match C++ exactly', () => {
       close(BoundsOnRatiosInSampledSets.upperBoundForBOverA(a, bb, f), ub, `ub ${a} ${bb} ${f}`, mismatches);
       expect(BoundsOnRatiosInSampledSets.getEstimateOfBOverA(a, bb)).toBe(est);
     }
-    expect(mismatches.length).toBeLessThanOrEqual(5);
+    expect(mismatches).toEqual([]);
   });
 });

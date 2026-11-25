@@ -4,6 +4,7 @@
  * with the Java `QuantilesDoublesSketch` / `QuantilesItemsSketch` serialization formats in mind.
  */
 
+import { crPow } from '../common/cr-math';
 import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
@@ -243,7 +244,7 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    * @param pmf - true for the error of PMF queries, false for rank, quantile and CDF queries
    */
   static getNormalizedRankError(k: number, pmf: boolean): number {
-    return pmf ? 1.854 / Math.pow(k, 0.9657) : 1.576 / Math.pow(k, 0.9726);
+    return pmf ? 1.854 / crPow(k, 0.9657) : 1.576 / crPow(k, 0.9726);
   }
 
   /* ------------------------------------ update ------------------------------------------- */

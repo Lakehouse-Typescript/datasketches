@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
-  ceilingPowerOf2,
   clz64,
   ctz32,
-  ctz64,
   fdlibmLog,
-  floorPowerOf2,
   invPow2,
-  isPowerOf2,
   lgSizeFromCount,
   log2Floor,
   popcount32,
@@ -91,23 +87,11 @@ describe('bits', () => {
     expect(ctz32(0)).toBe(32);
     expect(ctz32(8)).toBe(3);
     expect(ctz32(0x80000000)).toBe(31);
-    expect(ctz64(0, 0)).toBe(64);
-    expect(ctz64(1, 0)).toBe(32);
     expect(popcount32(0xffffffff)).toBe(32);
     expect(popcount32(0b1011)).toBe(3);
   });
 
-  it('powers of two', () => {
-    expect(isPowerOf2(1)).toBe(true);
-    expect(isPowerOf2(2 ** 31)).toBe(true);
-    expect(isPowerOf2(2 ** 40)).toBe(true);
-    expect(isPowerOf2(6)).toBe(false);
-    expect(isPowerOf2(0)).toBe(false);
-    expect(ceilingPowerOf2(1)).toBe(1);
-    expect(ceilingPowerOf2(5)).toBe(8);
-    expect(ceilingPowerOf2(8)).toBe(8);
-    expect(ceilingPowerOf2(2 ** 31)).toBe(2 ** 31);
-    expect(floorPowerOf2(9)).toBe(8);
+  it('logarithms and powers of two', () => {
     expect(log2Floor(1)).toBe(0);
     expect(log2Floor(1024)).toBe(10);
     expect(log2Floor(1023)).toBe(9);
@@ -282,5 +266,21 @@ describe('ByteWriter.i64n', () => {
       expect(Array.from(a), String(v)).toEqual(Array.from(b));
     }
     expect(() => new ByteWriter().i64n(1.5)).toThrow(RangeError);
+  });
+});
+
+describe('seed validation', () => {
+  it('rejects seeds that are neither numbers nor bigints', () => {
+    expect(() => normalizeSeed('9001' as never)).toThrow(TypeError);
+    expect(() => normalizeSeed(undefined as never)).toThrow(TypeError);
+  });
+});
+
+describe('log2Floor beyond 32 bits', () => {
+  it('is exact at every power of two up to 2^53', () => {
+    for (let e = 0; e <= 53; e++) {
+      expect(log2Floor(2 ** e)).toBe(e);
+      if (e > 1) expect(log2Floor(2 ** e - 1)).toBe(e - 1);
+    }
   });
 });

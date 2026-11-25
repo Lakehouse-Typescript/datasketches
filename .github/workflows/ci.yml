@@ -24,11 +24,12 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      - run: npm run coverage
+        if: matrix.node == 24
       - run: npm run build
-      - run: npm run check:types
+      - run: npm run check:package
       - run: npm run docs:api
       - run: npm audit --omit=dev
-      - run: node scripts/smoke.mjs && node scripts/smoke.cjs
 
   runtime:
     name: Built package on Node ${{ matrix.node }}
@@ -47,7 +48,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: node scripts/smoke.mjs && node scripts/smoke.cjs
+      - run: node scripts/smoke.mjs && node scripts/smoke.cjs && node scripts/smoke-subpaths.mjs
+      - run: node scripts/determinism.mjs --check
 
   compat:
     name: Cross-language compatibility (C++ reference)
