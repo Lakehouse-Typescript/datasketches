@@ -5,8 +5,9 @@
  * Java reads and writes the same format and computes ranks, CDF and PMF with the same formulas,
  * so those match exactly. It differs from C++ in three places:
  *  1. getQuantile() interpolates with an fma-based weighted average
- *     (`fma(x2 - x1, w2 / (w1 + w2), x1)`), C++ with `(x1 * w1 + x2 * w2) / (w1 + w2)`: the results
- *     can differ in the last bits. javaQuantile() below reproduces Java exactly.
+ *     (`fma(x2 - x1, w2 / total, x1)`), while C++ first divides both weights by their total and
+ *     then adds the weighted values. The results can differ in the last bits. javaQuantile()
+ *     below reproduces Java exactly.
  *  2. When merging centroids, Java never merges into the last input item (as in the original
  *     t-Digest), whereas the C++ condition `std::distance(buffer.end(), it) != 1` is always true.
  *  3. Merged centroid means use fma, and the scale function uses StrictMath.log (fdlibm) instead of

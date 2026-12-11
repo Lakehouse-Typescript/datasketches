@@ -625,7 +625,35 @@ describe('t-Digest', () => {
     expect(td.getQuantile(80 / 300)).toBe(13);
   });
 
-  it('float digest rounds values and arithmetic to single precision', () => {
+  it('keeps finite quantiles for large finite values', () => {
+    for (const [lower, upper] of [
+      [1e308, 1.1e308],
+      [-1.1e308, -1e308],
+    ]) {
+      const td = new TDigestDouble({ k: 20 });
+      for (let i = 0; i < 100; i++) td.update(i % 2 === 0 ? lower : upper);
+
+      const quantile = td.getQuantile(0.5);
+      expect(Number.isFinite(quantile)).toBe(true);
+      expect(quantile).toBeGreaterThanOrEqual(lower);
+      expect(quantile).toBeLessThanOrEqual(upper);
+    }
+  });
+
+  it('keeps finite ranks across the double range', () => {
+    const td = new TDigestDouble({ k: 20 });
+    for (let i = 0; i < 100; i++) td.update(i % 2 === 0 ? -1.1e308 : 1.1e308);
+
+    const ranks = [-1e308, 0, 1e308].map((value) => td.getRank(value));
+    expect([...td].every((centroid) => Number.isFinite(centroid.mean))).toBe(true);
+    expect(ranks.every(Number.isFinite)).toBe(true);
+    expect(ranks[0]).toBeGreaterThanOrEqual(0);
+    expect(ranks[0]).toBeLessThanOrEqual(ranks[1]!);
+    expect(ranks[1]).toBeLessThanOrEqual(ranks[2]!);
+    expect(ranks[2]).toBeLessThanOrEqual(1);
+  });
+
+  it('float digest rounds stored values, query inputs, and quantiles to single precision', () => {
     const tf = new TDigestFloat({ k: 100 });
     tf.update(0.1);
     tf.update(0.2);

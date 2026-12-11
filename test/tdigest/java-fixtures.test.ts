@@ -85,8 +85,8 @@ describe('t-Digest images written by Java', () => {
       );
     }
     expect(quantileDifferences).toBeGreaterThan(0);
-    // e.g. interpolating 10 and 20 with weights 70 and 30: C++ computes (10*70 + 20*30) / 100
-    expect((10 * 70 + 20 * 30) / 100).toBe(13);
+    // For 10 and 20 with weights 70 and 30, C++ divides the weights first; Java uses fma.
+    expect(10 * (70 / 100) + 20 * (30 / 100)).toBe(13);
     expect(javaWeightedAverage(10, 70, 20, 30)).toBe(fma(10, 0.3, 10));
   });
 });

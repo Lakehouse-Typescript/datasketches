@@ -5,9 +5,8 @@
  * MergingDigest of the reference Java implementation (https://github.com/tdunning/t-digest).
  * Java: org.apache.datasketches.tdigest.TDigestDouble.
  *
- * The algorithm is deterministic. Arithmetic follows the C++ code operation by operation, including
- * single precision (`float`) arithmetic in {@link TDigestFloat}, so results and serialized bytes are
- * identical to the C++ library's for the same input.
+ * The algorithm is deterministic. Arithmetic follows the C++ implementation, including its
+ * float32 storage and conversion points, so results and serialized bytes match for the same input.
  */
 
 import { formatDouble } from '../common/format';
@@ -265,11 +264,15 @@ export abstract class TDigestBase {
         if (isFloat) {
           const nw = (weights[last]! + w) % TWO32;
           weights[last] = nw;
-          means[last] = fround(m + fround(fround(fround(om - m) * fround(w)) / fround(nw)));
+          const fraction = w / nw;
+          const delta = fround(om - m);
+          means[last] = Number.isFinite(delta) ? m + delta * fraction : m * (1 - fraction) + om * fraction;
         } else {
           const nw = weights[last]! + w;
           weights[last] = nw;
-          means[last] = m + ((om - m) * w) / nw;
+          const fraction = w / nw;
+          const delta = om - m;
+          means[last] = Number.isFinite(delta) ? m + delta * fraction : m * (1 - fraction) + om * fraction;
         }
       } else {
         weightSoFar += weights[last]!;
@@ -318,8 +321,8 @@ export abstract class TDigestBase {
       const span = isFloat ? fround(firstMean - min) : firstMean - min;
       if (span > 0) {
         if (value === min) return 0.5 / cw;
-        const frac = isFloat ? fround(fround(value - min) / span) : (value - min) / span;
-        return (1.0 + frac * (weights[0]! / 2.0 - 1.0)) / cw;
+        const ratio = ratioOfDifferences(value, min, firstMean, min);
+        return (1.0 + ratio * (weights[0]! / 2.0 - 1.0)) / cw;
       }
       return 0; // should never happen
     }
@@ -330,8 +333,8 @@ export abstract class TDigestBase {
       const span = isFloat ? fround(max - lastMean) : max - lastMean;
       if (span > 0) {
         if (value === max) return 1.0 - 0.5 / cw;
-        const frac = isFloat ? fround(fround(max - value) / span) : (max - value) / span;
-        return 1.0 - (1.0 + frac * (weights[num - 1]! / 2.0 - 1.0)) / cw;
+        const ratio = ratioOfDifferences(max, value, max, lastMean);
+        return 1.0 - (1.0 + ratio * (weights[num - 1]! / 2.0 - 1.0)) / cw;
       }
       return 1; // should never happen
     }
@@ -355,8 +358,13 @@ export abstract class TDigestBase {
     const um = means[upper]!;
     const span = isFloat ? fround(um - lm) : um - lm;
     if (span > 0) {
-      const offset = isFloat ? fround(value - lm) : value - lm;
-      return (weightBelow + (weightDelta * offset) / span) / cw;
+      const scaled = weightDelta * (value - lm);
+      const doubleSpan = um - lm;
+      const delta =
+        Number.isFinite(scaled) && Number.isFinite(doubleSpan)
+          ? scaled / doubleSpan
+          : weightDelta * ratioOfDifferences(value, lm, um, lm);
+      return (weightBelow + delta) / cw;
     }
     return (weightBelow + weightDelta / 2.0) / cw;
   }
@@ -840,7 +848,17 @@ function checkSplitPoints(values: readonly number[]): void {
 }
 
 function weightedAverage(x1: number, w1: number, x2: number, w2: number): number {
-  return (x1 * w1 + x2 * w2) / (w1 + w2);
+  const total = w1 + w2;
+  const average = x1 * (w1 / total) + x2 * (w2 / total);
+  if (Number.isFinite(average)) return average;
+  return x1 + (x2 - x1) * (w2 / total);
+}
+
+function ratioOfDifferences(a: number, b: number, c: number, d: number): number {
+  const numerator = a - b;
+  const denominator = c - d;
+  if (Number.isFinite(numerator) && Number.isFinite(denominator)) return numerator / denominator;
+  return (a / 2 - b / 2) / (c / 2 - d / 2);
 }
 
 function reverse(means: Float64Array | Float32Array, weights: Float64Array, from: number, to: number): void {

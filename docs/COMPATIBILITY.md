@@ -19,11 +19,13 @@ Verification happens at three levels:
    logarithm used by HLL is compared bit for bit (as raw IEEE-754 patterns) on more than 4,000
    inputs across the whole double range.
 2. **Reference to TypeScript** (`test/fixtures/**`, run by `npm test`). Sketches serialized by the
-   reference, including historical formats written by older Java versions, are deserialized here.
-   Their estimates, bounds, ranks, quantiles and contents must equal the reference values exactly
-   (`===`), not just approximately.
-3. **TypeScript to reference** (`compat/**`, run by `npm run test:compat`). Sketches serialized
-   here are deserialized by the reference, which must report identical results.
+   references, including historical formats written by older Java versions, are deserialized here.
+   Their estimates, bounds, ranks, quantiles and contents are checked against the matching
+   reference behavior, with numerical differences documented below.
+3. **TypeScript to reference** (`compat/**`, run by `npm run test:compat`). Current C++ fixtures
+   check exact bytes and query results. Python 5.2 checks that TypeScript images read and round-trip;
+   its t-Digest merge and quantile arithmetic are version-specific, and float rank, CDF and PMF
+   results use a 1e-6 tolerance.
 
 Deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom filter, and every sketch in
 exact mode) must also serialize to **byte-identical** output when built from the same input as
@@ -76,7 +78,7 @@ disagree, it follows C++ unless noted.
 | Quantiles        | C++ misreads Java "updatable" images whose level bit pattern has gaps (for example n=167, k=16).                                                                                                                                                                                                    | Read as Java writes them.                                                                                                     |
 | Quantiles        | Java rounds natural ranks before ceil/floor: `getQuantile(0.14)` over 1..100 is 15 in C++ and 14 in Java.                                                                                                                                                                                           | Follows C++.                                                                                                                  |
 | KLL, REQ         | Java (and current C++ for KLL) answer queries from a sorted view that includes the exact min and max; the Python 5.2 package does not.                                                                                                                                                              | Follows current C++.                                                                                                          |
-| t-Digest         | Java uses fused multiply-add and never merges into the last centroid, so its quantiles differ in the last bits; the C++ "last item" check is always true.                                                                                                                                           | Byte-identical with C++ (including a correctly rounded logarithm and exact float32 emulation).                                |
+| t-Digest         | Java uses fused multiply-add and never merges into the last centroid; Python 5.2 retains its earlier centroid-merge and float-rank arithmetic; the C++ "last item" check is always true.                                                                                                            | Byte-identical with current C++; Python 5.2 images read and round-trip, with float ranks, CDF and PMF within 1e-6.            |
 | Bloom filter     | C++ `query_and_update` after `update` loses the dirty flag and then writes an image C++ itself refuses to read.                                                                                                                                                                                     | The flag is kept, so the image stays readable everywhere.                                                                     |
 | VarOpt           | C++ and Java can produce an invalid union result from valid inputs (the check compares against a gadget tau that is NaN at that point); the C++ estimation-mode check also throws on ordinary input through rounding; Java `VarOptItemsUnion.getResult()` can corrupt the union via a shallow copy. | Results are always valid and byte-identical with C++/Java wherever theirs are valid.                                          |
 | Density          | The released Python package reads and writes family id 19; current C++ and Java use 23.                                                                                                                                                                                                             | Writes 23, reads both.                                                                                                        |
