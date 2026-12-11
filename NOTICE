@@ -1,5 +1,5 @@
-datasketches-typescript
-Copyright 2026 The datasketches-typescript contributors
+datasketches
+Copyright 2026 The datasketches contributors
 
 This product is a TypeScript port of Apache DataSketches
 (https://datasketches.apache.org/), which is:

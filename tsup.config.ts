@@ -3,7 +3,7 @@ import { defineConfig } from 'tsup';
 // One entry per sketch family plus the root. The ESM build uses code splitting, so the root
 // entry re-exports from per-family chunks: with "sideEffects": false a bundler drops every
 // family the application does not import. Each family is also published as a subpath
-// (e.g. `datasketches-typescript/hll`); its ESM entry shares the chunks of the root entry.
+// (e.g. `datasketches/hll`); its ESM entry shares the chunks of the root entry.
 const families = [
   'theta',
   'tuple',

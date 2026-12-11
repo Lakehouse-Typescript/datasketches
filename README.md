@@ -1,4 +1,4 @@
-# datasketches-typescript
+# datasketches
 
 A complete TypeScript port of [Apache DataSketches](https://datasketches.apache.org/): streaming
 algorithms that answer distinct-count, quantile, frequency, membership and sampling questions
@@ -22,18 +22,18 @@ implementations (see [Compatibility](#compatibility)).
 ## Install
 
 ```bash
-npm install datasketches-typescript
+npm install datasketches
 ```
 
-Import from the package root or from a family subpath such as `datasketches-typescript/hll`,
-`datasketches-typescript/kll` or `datasketches-typescript/theta`. Bundlers drop every family you
+Import from the package root or from a family subpath such as `datasketches/hll`,
+`datasketches/kll` or `datasketches/theta`. Bundlers drop every family you
 don't use: an application importing only `KllDoublesSketch` bundles about 25 KB minified (8 KB
 gzipped), and one importing only `BloomFilter` about 17 KB.
 
 ## Quick start
 
 ```ts
-import { HllSketch } from 'datasketches-typescript';
+import { HllSketch } from 'datasketches';
 
 const sketch = new HllSketch({ lgConfigK: 12 });
 for (let i = 0; i < 1_000_000; i++) sketch.update(`user-${i}`);
@@ -77,7 +77,7 @@ import {
   ThetaJaccardSimilarity,
   ThetaUnion,
   UpdateThetaSketch,
-} from 'datasketches-typescript';
+} from 'datasketches';
 
 const a = new UpdateThetaSketch({ lgK: 12 });
 const b = new UpdateThetaSketch({ lgK: 12 });
@@ -105,7 +105,7 @@ const restored = CompactThetaSketch.deserialize(bytes);
 ### HLL and CPC: distinct counting
 
 ```ts
-import { CpcSketch, CpcUnion, HllSketch, HllUnion, TgtHllType } from 'datasketches-typescript';
+import { CpcSketch, CpcUnion, HllSketch, HllUnion, TgtHllType } from 'datasketches';
 
 const s1 = new HllSketch({ lgConfigK: 12, tgtHllType: TgtHllType.HLL_4 });
 const s2 = new HllSketch({ lgConfigK: 14, tgtHllType: TgtHllType.HLL_8 });
@@ -126,7 +126,7 @@ cpcUnion.getResult().getEstimate(); // ~10,000
 ### KLL: quantiles of numbers and of any comparable type
 
 ```ts
-import { KllDoublesSketch, KllSketch, StringSerDe, stringComparator } from 'datasketches-typescript';
+import { KllDoublesSketch, KllSketch, StringSerDe, stringComparator } from 'datasketches';
 
 const latencies = new KllDoublesSketch({ k: 200 });
 for (let i = 1; i <= 100_000; i++) latencies.update(i / 1000);
@@ -147,7 +147,7 @@ Queries are inclusive by default; pass `false` as the last argument for exclusiv
 `QuantilesDoublesSketch`, `ReqFloatsSketch` and `TDigestDouble` share the same query API:
 
 ```ts
-import { QuantilesDoublesSketch, ReqFloatsSketch, TDigestDouble } from 'datasketches-typescript';
+import { QuantilesDoublesSketch, ReqFloatsSketch, TDigestDouble } from 'datasketches';
 
 const classic = new QuantilesDoublesSketch({ k: 128 });
 const req = new ReqFloatsSketch({ k: 12 }); // high-rank accuracy by default
@@ -171,7 +171,7 @@ import {
   FrequentItemsErrorType,
   FrequentItemsSketch,
   StringSerDe,
-} from 'datasketches-typescript';
+} from 'datasketches';
 
 const sketch = new FrequentItemsSketch<string>({ lgMaxMapSize: 6 });
 const words = 'the quick brown fox jumps over the lazy dog the end'.split(' ');
@@ -204,7 +204,7 @@ import {
   Int32SerDe,
   TupleUnion,
   UpdateTupleSketch,
-} from 'datasketches-typescript';
+} from 'datasketches';
 
 // count distinct users and their total spend, then merge across shards
 const shard1 = new UpdateTupleSketch<number, number>({ lgK: 12, policy: new AccumulatorPolicy() });
@@ -228,7 +228,7 @@ Java and C++.
 ### Sampling and density
 
 ```ts
-import { DensitySketch, ReservoirItemsSketch, VarOptSketch, Xoshiro128Random } from 'datasketches-typescript';
+import { DensitySketch, ReservoirItemsSketch, VarOptSketch, Xoshiro128Random } from 'datasketches';
 
 const random = new Xoshiro128Random(42); // optional: seeded for reproducibility
 const varopt = new VarOptSketch<string>({ k: 64, random });
@@ -265,11 +265,14 @@ are supported everywhere (`seed: 12345n`); sketches built with different seeds c
 
 ## Compatibility
 
-Compatibility with the reference implementations is tested three ways, all with exact equality:
+Compatibility with the reference implementations is tested three ways, using exact equality
+except for the documented floating-point differences:
 
 1. Sketches serialized by C++, Java and Python (including historical formats) are read here, and
-   every estimate, bound, rank, quantile and retained item must equal the reference value (`===`).
-2. Sketches serialized here are read by C++ and Java, which must report identical results.
+   estimates, bounds, ranks, quantiles and retained items are checked against the reference.
+2. Sketches serialized here are read by current C++ and Java; their queries follow each
+   reference's documented arithmetic. Python 5.2 reads and round-trips the same images, with its
+   t-Digest differences checked using the version-specific comparisons in the compatibility guide.
 3. For deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom, Frequent Items, and every
    sketch in exact mode), the same input must produce byte-identical serialized output.
 

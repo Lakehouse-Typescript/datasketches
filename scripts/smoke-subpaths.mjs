@@ -1,11 +1,11 @@
 // Subpath entry points must resolve to the same classes as the root entry (ESM and CommonJS).
-import * as root from 'datasketches-typescript';
-import * as hll from 'datasketches-typescript/hll';
-import * as common from 'datasketches-typescript/common';
+import * as root from 'datasketches';
+import * as hll from 'datasketches/hll';
+import * as common from 'datasketches/common';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const cjsRoot = require('datasketches-typescript');
-const cjsHll = require('datasketches-typescript/hll');
+const cjsRoot = require('datasketches');
+const cjsHll = require('datasketches/hll');
 const s = hll.HllSketch.deserialize(new root.HllSketch().serializeCompact());
 const checks = {
   'ESM root and subpath classes are identical': root.HllSketch === hll.HllSketch,

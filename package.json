@@ -1,7 +1,15 @@
 {
-  "name": "datasketches-typescript",
+  "name": "datasketches",
   "version": "0.1.0",
   "description": "A TypeScript port of Apache DataSketches: stochastic streaming algorithms (Theta, Tuple, HLL, CPC, KLL, Quantiles, REQ, t-Digest, Frequent Items, Count-Min, Bloom filter, VarOpt, EBPPS, Density) binary-compatible with the Java, C++ and Python libraries.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/datasketches.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/datasketches#readme",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/datasketches/issues"
+  },
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -164,6 +172,9 @@
   "files": [
     "dist",
     "README.md",
+    "CONTRIBUTING.md",
+    "docs/COMPATIBILITY.md",
+    "docs/CONVENTIONS.md",
     "LICENSE",
     "NOTICE"
   ],
@@ -172,6 +183,9 @@
   },
   "keywords": [
     "datasketches",
+    "apache-datasketches",
+    "typescript",
+    "probabilistic-data-structures",
     "sketch",
     "streaming",
     "approximate",

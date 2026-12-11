@@ -3,7 +3,7 @@
   "entryPoints": ["src/index.ts"],
   "out": "docs/api",
   "tsconfig": "tsconfig.build.json",
-  "name": "datasketches-typescript",
+  "name": "datasketches",
   "readme": "README.md",
   "excludePrivate": true,
   "excludeInternal": true,

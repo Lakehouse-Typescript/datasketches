@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve datasketches-typescript.
+Thanks for helping improve datasketches.
 
 ## Setup
 

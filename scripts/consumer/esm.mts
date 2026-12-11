@@ -11,7 +11,7 @@ import {
   VarOptSketch,
   stringComparator,
   type SketchInput,
-} from 'datasketches-typescript';
+} from 'datasketches';
 
 const input: SketchInput = 'x';
 const hll = new HllSketch({ lgConfigK: 12 });

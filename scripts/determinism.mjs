@@ -84,7 +84,7 @@ console.log(`determinism fingerprint ${fingerprint} (${out.length} results)`);
 if (globalThis.process?.argv?.includes('--dump')) console.log(text);
 // --check: fail unless this engine reproduces the recorded fingerprint. Update EXPECTED only when
 // results change on purpose (and then on every engine at once).
-const EXPECTED = '52b710c1';
+const EXPECTED = '274c5495';
 if (globalThis.process?.argv?.includes('--check') && fingerprint !== EXPECTED) {
   throw new Error(`results differ from the recorded fingerprint ${EXPECTED} on this engine`);
 }

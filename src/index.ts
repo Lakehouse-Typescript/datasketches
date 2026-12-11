@@ -1,5 +1,5 @@
 /**
- * datasketches-typescript: a TypeScript port of Apache DataSketches.
+ * datasketches: a TypeScript port of Apache DataSketches.
  * @packageDocumentation
  */
 export * from './common/index';
