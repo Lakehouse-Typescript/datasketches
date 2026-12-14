@@ -162,6 +162,25 @@ req.getQuantile(0.999);
 req.getRankUpperBound(0.999, 2);
 ```
 
+## Use percentiles near alert thresholds
+
+KLL's error guarantee is expressed in normalized rank while values stay in
+their original units. A small rank error can cover a wide value range when the
+tail distribution has a gap. Use a percentile such as p99 to track trends, and
+maintain an exact rolling count of observations above the alert threshold for
+the alert decision.
+Read the configured KLL rank error with `getNormalizedRankError(false)` when
+choosing an alert margin:
+
+```ts
+const p99 = latencies.getQuantile(0.99);
+const rankError = latencies.getNormalizedRankError(false);
+console.log({ p99, rankError });
+```
+
+The [KLL accuracy guide](https://datasketches.apache.org/docs/KLL/KLLAccuracyAndSize.html)
+explains how rank bounds relate to quantile values.
+
 ### Frequent items, Count-Min and Bloom filter
 
 ```ts
