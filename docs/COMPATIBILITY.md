@@ -11,6 +11,7 @@ The reference implementation is
 [datasketches-cpp](https://github.com/apache/datasketches-cpp), used through its official Python
 bindings ([`datasketches` on PyPI](https://pypi.org/project/datasketches/)) and, where the bindings
 do not expose something, through small C++ programs compiled against its headers.
+The compatibility workflow runs this suite on demand.
 
 Verification happens at three levels:
 
