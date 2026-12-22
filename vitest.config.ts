@@ -6,6 +6,7 @@ const coverage = process.argv.some((a) => a === '--coverage' || a.startsWith('--
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    maxWorkers: 2,
     testTimeout: coverage ? 600_000 : 60_000,
     hookTimeout: coverage ? 600_000 : 120_000,
     coverage: {
