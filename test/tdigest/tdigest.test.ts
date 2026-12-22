@@ -50,6 +50,42 @@ function sketchFromCentroids(min: number, max: number, centroids: [number, numbe
 }
 
 describe('t-Digest', () => {
+  it('uses the current Apache weighting order for quantiles', () => {
+    const td = sketchFromCentroids(0, 0.3, [
+      [0, 1],
+      [0.1, 4],
+      [0.2, 4],
+      [0.3, 1],
+    ]);
+    expect(td.getQuantile(0.4)).toBe(0.125);
+  });
+
+  it('queries stored centroids with Apache 5.2 interpolation when requested', () => {
+    const td = sketchFromCentroids(0, 30, [
+      [0, 1],
+      [10, 4],
+      [20, 4],
+      [30, 1],
+    ]);
+    const ranks = [0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+    const apache52 = [0, 10, 7.5, 5, 2.5, 20, 17.5, 15, 12.5, 30, 25, 30, 30];
+    expect(
+      ranks.map((rank) =>
+        td.getQuantile(rank, {
+          interpolation: 'apache-5.2',
+        }),
+      ),
+    ).toEqual(apache52);
+    expect(td.getQuantile(0.4)).toBe(12.5);
+    const tail = sketchFromCentroids(0, 30, [
+      [0, 1],
+      [10, 5],
+      [25, 3],
+    ]);
+    expect(tail.getQuantile(0.875, { interpolation: 'apache-5.2' })).toBe(31.25);
+    expect(tail.getQuantile(0.875)).toBe(28.75);
+  });
+
   it('empty', () => {
     const td = new TDigestDouble({ k: 10 });
     expect(td.isEmpty()).toBe(true);
@@ -151,6 +187,31 @@ describe('t-Digest', () => {
     expect(td.getRank(2)).toBe(0.5);
     expect(td.getRank(3)).toBe(0.875);
     expect(td.getRank(3.01)).toBe(1);
+  });
+
+  it('rank and quantile interpolation across weighted tails', () => {
+    const td = sketchFromCentroids(-10, 100, [
+      [0, 3],
+      [50, 1],
+      [90, 3],
+    ]);
+    expect(td.getRank(100)).toBeCloseTo(1 - 0.5 / 7, 12);
+    expect(td.getRank(95)).toBeCloseTo(1 - 1.25 / 7, 12);
+    expect(td.getQuantile(1 / 7)).toBe(-10);
+    expect(td.getQuantile(6 / 7)).toBe(100);
+
+    const unitTails = sketchFromCentroids(0, 10, [
+      [0, 1],
+      [5, 1],
+      [10, 1],
+    ]);
+    expect(unitTails.getQuantile(5 / 6)).toBe(10);
+
+    const extremes = sketchFromCentroids(-1e308, 1e308, [
+      [-1e308, 1],
+      [1e308, 1],
+    ]);
+    expect(extremes.getRank(0)).toBe(0.5);
   });
 
   it('rank of NaN is rejected', () => {

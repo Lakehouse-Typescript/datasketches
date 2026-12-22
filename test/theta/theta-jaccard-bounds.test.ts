@@ -184,6 +184,7 @@ describe('bounds helpers', () => {
   });
 
   it('bounds on binomial proportions validate arguments', () => {
+    expect(() => BoundsBinomialProportions.approximateLowerBoundOnP(-1, 0, 1)).toThrow(RangeError);
     expect(() => BoundsBinomialProportions.approximateLowerBoundOnP(5, 6, 1)).toThrow(RangeError);
     expect(() => BoundsBinomialProportions.approximateUpperBoundOnP(5, 6, 1)).toThrow(RangeError);
     expect(() => BoundsBinomialProportions.estimateUnknownP(5, 6)).toThrow(RangeError);
@@ -195,6 +196,7 @@ describe('bounds helpers', () => {
   });
 
   it('bounds on ratios in sampled sets validate arguments', () => {
+    expect(() => BoundsOnRatiosInSampledSets.lowerBoundForBOverA(-1, 0, 0.5)).toThrow(RangeError);
     expect(() => BoundsOnRatiosInSampledSets.lowerBoundForBOverA(5, 6, 0.5)).toThrow(RangeError);
     expect(() => BoundsOnRatiosInSampledSets.upperBoundForBOverA(5, 2, 0)).toThrow(RangeError);
     expect(() => BoundsOnRatiosInSampledSets.upperBoundForBOverA(5, 2, 1.5)).toThrow(RangeError);

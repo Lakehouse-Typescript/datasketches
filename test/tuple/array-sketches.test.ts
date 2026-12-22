@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
+import { ResizeFactor } from '../../src/common/resize-factor';
 import { UpdateThetaSketch } from '../../src/theta/index';
 import {
   ArrayOfDoublesANotB,
@@ -36,12 +37,21 @@ function near(actual: number, expected: number, margin: number): void {
 describe('array of doubles sketches', () => {
   it('reset', () => {
     const sk = new ArrayOfDoublesUpdateSketch();
+    expect(sk.getResizeFactor()).toBe(ResizeFactor.X8);
     sk.update(1, [1]);
     expect(sk.isEmpty()).toBe(false);
     expect(sk.getNumRetained()).toBe(1);
     sk.reset();
     expect(sk.isEmpty()).toBe(true);
     expect(sk.getNumRetained()).toBe(0);
+  });
+
+  it('updates keys through the double-key API', () => {
+    const sk = new ArrayOfDoublesUpdateSketch({ numValues: 2 });
+    sk.updateDouble(1.5, [2, 3]);
+    sk.updateDouble(1.5, [4, 5]);
+    expect(sk.getNumValues()).toBe(2);
+    expect([...sk][0]!.summary).toEqual(new Float64Array([6, 8]));
   });
 
   it('serialize deserialize - estimation mode', () => {
@@ -82,6 +92,7 @@ describe('array of doubles sketches', () => {
 
   it('union: half overlap', () => {
     const u = new ArrayOfDoublesUnion();
+    expect(u.getNumValues()).toBe(1);
     u.update(aodOf(0, 1000, [1]));
     u.update(aodOf(500, 1000, [1]));
     let result = u.getResult();
@@ -98,7 +109,9 @@ describe('array of doubles sketches', () => {
 
   it('intersection: half overlap', () => {
     const inter = new ArrayOfDoublesIntersection({ combiner: sumCombiner });
+    expect(inter.hasResult()).toBe(false);
     inter.update(aodOf(0, 1000, [1]));
+    expect(inter.hasResult()).toBe(true);
     inter.update(aodOf(500, 1000, [1]));
     const result = inter.getResult();
     near(result.getEstimate(), 500, 0.01);
@@ -191,6 +204,14 @@ describe('array of doubles sketches', () => {
         seed: 123,
       }).isEmpty(),
     ).toBe(true);
+
+    const quickSelect = aodOf(0, 5, [1]).serialize();
+    const wrongFamily = quickSelect.slice();
+    wrongFamily[2] = 8;
+    expect(() => ArrayOfDoublesUpdateSketch.deserialize(wrongFamily)).toThrow(/family mismatch/);
+    const wrongVersion = quickSelect.slice();
+    wrongVersion[1] = 2;
+    expect(() => ArrayOfDoublesUpdateSketch.deserialize(wrongVersion)).toThrow(/serial version mismatch/);
   });
 
   // Regression for fuzz defect D1: invalid theta or retained hashes must be rejected

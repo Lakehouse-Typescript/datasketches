@@ -17,6 +17,16 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./errors": {
+      "import": {
+        "types": "./dist/error-catalog.d.ts",
+        "default": "./dist/error-catalog.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
     ".": {
       "import": {
         "types": "./dist/index.d.ts",
@@ -205,11 +215,12 @@
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run",
+    "test": "npm run build && vitest run",
     "test:watch": "vitest",
     "test:compat": "vitest run -c vitest.compat.config.ts",
     "coverage": "vitest run --coverage",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run lint:errors",
+    "lint:errors": "node scripts/check-error-contracts.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "compat:setup": "sh compat/setup.sh",
@@ -221,6 +232,7 @@
     "check:package": "npm run check:types && node scripts/smoke.mjs && node scripts/smoke.cjs && node scripts/smoke-subpaths.mjs && node scripts/check-treeshake.mjs && node scripts/determinism.mjs --check"
   },
   "devDependencies": {
+    "@babel/parser": ">=7.29.21",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^5.1.1",

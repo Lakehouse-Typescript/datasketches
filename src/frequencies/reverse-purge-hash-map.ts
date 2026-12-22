@@ -131,6 +131,17 @@ export class ReversePurgeHashMap<T> {
     this.states = EMPTY_STATES;
   }
 
+  /** Copies the table while keeping the same keys and hasher. */
+  copy(): ReversePurgeHashMap<T> {
+    const map = new ReversePurgeHashMap<T>(this.lgCurSize, this.lgMaxSize, this.hasher);
+    map.capacity = this.capacity;
+    map.numActive = this.numActive;
+    map.keys = this.keys.slice();
+    map.values = this.values.slice();
+    map.states = this.states.slice();
+    return map;
+  }
+
   private allocate(): void {
     const size = 2 ** this.lgCurSize;
     this.keys = new Array<T | undefined>(size);

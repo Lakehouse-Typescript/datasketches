@@ -31,8 +31,7 @@ def main():
             r["min"] = td.get_min_value()
             r["max"] = td.get_max_value()
             r["ranks"] = [td.get_rank(x) for x in e["rankPoints"]]
-            for x in e["fractions"]:
-                td.get_quantile(x)
+            r["quantiles"] = [td.get_quantile(x) for x in e["fractions"]]
             r["cdf"] = list(td.get_cdf(e["splitPoints"]))
             r["pmf"] = list(td.get_pmf(e["splitPoints"]))
         r["reserialized"] = td.serialize().hex()

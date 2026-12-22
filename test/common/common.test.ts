@@ -68,6 +68,8 @@ describe('ByteWriter / ByteReader', () => {
     expect(r.u32()).toBe(77);
     expect(r.u8()).toBe(10);
     expect(() => w.setU32(3, 1)).toThrow(RangeError);
+    expect(() => new ByteReader(big, -1)).toThrow(RangeError);
+    expect(() => new ByteReader(big, 8, 3)).toThrow(RangeError);
   });
 
   it('rejects unsafe integers', () => {

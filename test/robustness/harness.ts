@@ -14,8 +14,8 @@ const RUNNER_URL = pathToFileURL(join(import.meta.dirname, 'runner.ts')).href;
 /** time allowed for loading the modules and building the corpus in a worker (ms) */
 const STARTUP_MS = 60_000;
 
-// Worker bootstrap (CommonJS, evaluated): resolves the extension-less relative imports used by
-// the sources to .ts files, then loads the runner (Node strips the TypeScript types itself).
+// Worker bootstrap (CommonJS, evaluated): resolves the harness's extension-less TypeScript
+// imports, then loads the runner (Node strips the TypeScript types itself).
 const BOOTSTRAP = `
 const { registerHooks } = require('node:module');
 const { existsSync } = require('node:fs');

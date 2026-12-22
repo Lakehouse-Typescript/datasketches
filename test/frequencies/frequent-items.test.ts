@@ -23,6 +23,9 @@ describe('FrequentItemsSketch basics', () => {
     expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 2 })).toThrow(RangeError); // start 3 > max 2
     expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 31 })).toThrow(RangeError);
     expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 4, lgStartMapSize: 5 })).toThrow(RangeError);
+    expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 4, lgStartMapSize: -1 })).toThrow(
+      RangeError,
+    );
     expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 4.5 })).toThrow(RangeError);
     expect(() => new FrequentItemsSketch<number>({ lgMaxMapSize: 4, weightType: 'x' as never })).toThrow(
       RangeError,
@@ -343,6 +346,40 @@ describe('FrequentItemsSketch serialization', () => {
     expect(bad(s, (b) => (b[23] = 0x40))).toThrow(SketchFormatError); // total weight beyond 2^53
   });
 
+  it('rejects invalid item weights in float64 images', () => {
+    const sketch = new FrequentItemsSketch<number>({ lgMaxMapSize: 3, weightType: 'float64' });
+    sketch.update(1, 2.5);
+    const bytes = sketch.serialize(ints);
+    new DataView(bytes.buffer, bytes.byteOffset).setFloat64(32, -1, true);
+    expect(() => FrequentItemsSketch.deserialize(bytes, { serde: ints, weightType: 'float64' })).toThrow(
+      /invalid weight -1/,
+    );
+  });
+
+  it('converts malformed-image hasher errors and preserves type errors', () => {
+    const sketch = new FrequentItemsSketch<number>({ lgMaxMapSize: 3 });
+    sketch.update(1);
+    const bytes = sketch.serialize(ints);
+    const makeHasher = (error: Error): FrequentItemsHasher<number> => ({
+      hash: () => {
+        throw error;
+      },
+      equals: (a, b) => a === b,
+    });
+    expect(() =>
+      FrequentItemsSketch.deserialize(bytes, {
+        serde: ints,
+        hasher: makeHasher(new Error('hash failed')),
+      }),
+    ).toThrow(/Possible corruption: hash failed/);
+    expect(() =>
+      FrequentItemsSketch.deserialize(bytes, {
+        serde: ints,
+        hasher: makeHasher(new TypeError('bad item type')),
+      }),
+    ).toThrow('bad item type');
+  });
+
   it('rejects truncated images', () => {
     const s = new FrequentItemsSketch<string>({ lgMaxMapSize: 3 });
     s.update('a');
@@ -488,10 +525,12 @@ describe('item hashers', () => {
     expect(isInt32(cppStringHasher.hash('x'))).toBe(true);
     expect(isInt32(cppInt64Hasher.hash(2n ** 40n + 5n))).toBe(true);
     expect(cppInt64Hasher.hash(2n ** 40n + 5n)).toBe(5);
+    expect(cppInt64Hasher.hash(1.5)).toBe(1);
     expect(isInt32(cppDoubleHasher.hash(2.5))).toBe(true);
     expect(isInt32(defaultItemHasher.hash('x'))).toBe(true);
     expect(defaultItemHasher.equals(NaN, NaN)).toBe(true);
     expect(defaultItemHasher.equals(0, -0)).toBe(true);
+    expect(cppStringHasher.equals('a', 'b')).toBe(false);
     expect(cppStringHasher.hash('abc')).toBe(cppStringHasher.hash('abc'));
   });
 
@@ -513,6 +552,7 @@ describe('ReversePurgeHashMap', () => {
     const map = new ReversePurgeHashMap<number>(3, 3, cppInt64Hasher);
     expect(map.getNumActive()).toBe(0);
     expect(map.getLgCurSize()).toBe(3);
+    expect(map.getCapacity()).toBe(6);
     map.adjustOrInsert(1, 1);
     expect(map.getNumActive()).toBe(1);
     expect(map.get(1)).toBe(1);

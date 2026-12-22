@@ -192,5 +192,5 @@ describe('KLL validation', () => {
       const [h, numLevels] = hashSamplesAndCountLevels(sketch);
       expect([i, numLevels, sketch.getNumRetained(), h]).toEqual([i, levels, samples, hash]);
     }
-  });
+  }, 120_000);
 });

@@ -26,6 +26,7 @@ const strings = (k = 12, hra = true): ReqSketch<string> =>
 describe('ReqSketch', () => {
   it('empty', () => {
     const sketch = floats(12);
+    expect(sketch.getComparator()).toBe(numberComparator);
     expect(sketch.getK()).toBe(12);
     expect(sketch.isHRA()).toBe(true);
     expect(sketch.isEmpty()).toBe(true);

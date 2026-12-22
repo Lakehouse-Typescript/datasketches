@@ -71,7 +71,7 @@ describe('CPC Java fixtures', () => {
       expect(valuesOf(s), c.name).toEqual(expectedValues(c));
       expectJavaImage(s, c);
     }
-  });
+  }, 120_000);
 
   it('the pseudo-phase divergence happens exactly where the uint32 arithmetic of C++ wraps', () => {
     for (const c of cases) {

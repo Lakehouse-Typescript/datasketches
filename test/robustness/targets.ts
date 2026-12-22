@@ -6,24 +6,30 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { SketchFormatError } from '../../src/common/byte-io';
-import { stringComparator } from '../../src/common/comparator';
-import { Xoshiro128Random } from '../../src/common/random';
-import { Float64SerDe, Int32SerDe, Int64NumberSerDe, StringSerDe, type SerDe } from '../../src/common/serde';
-import { CountMinSketch } from '../../src/count';
-import { CpcSketch, CpcUnion } from '../../src/cpc';
-import { DensityFloatSketch, DensitySketch } from '../../src/density';
-import { BloomFilter } from '../../src/filters';
-import { HllSketch, HllUnion, TgtHllType } from '../../src/hll';
-import { FrequentItemsErrorType, FrequentItemsSketch, FrequentLongsSketch } from '../../src/frequencies';
+import {
+  SketchFormatError,
+  stringComparator,
+  Xoshiro128Random,
+  Float64SerDe,
+  Int32SerDe,
+  Int64NumberSerDe,
+  StringSerDe,
+  type SerDe,
+} from '../../dist/common.js';
+import { CountMinSketch } from '../../dist/count.js';
+import { CpcSketch, CpcUnion } from '../../dist/cpc.js';
+import { DensityFloatSketch, DensitySketch } from '../../dist/density.js';
+import { BloomFilter } from '../../dist/filters.js';
+import { HllSketch, HllUnion, TgtHllType } from '../../dist/hll.js';
+import { FrequentItemsErrorType, FrequentItemsSketch, FrequentLongsSketch } from '../../dist/frequencies.js';
 import {
   KllDoublesSketch,
   KllFloatsSketch,
   KllIntsSketch,
   KllSketch,
   type KllSketchBase,
-} from '../../src/kll';
-import { ReqFloatsSketch, ReqIntsSketch, ReqSketch, type ReqSketchBase } from '../../src/req';
+} from '../../dist/kll.js';
+import { ReqFloatsSketch, ReqIntsSketch, ReqSketch, type ReqSketchBase } from '../../dist/req.js';
 import {
   AccumulatorPolicy,
   ArrayOfDoublesANotB,
@@ -46,14 +52,14 @@ import {
   type ArrayOfDoublesSketch,
   type DoubleSummary,
   type TupleSetOperationPolicy,
-} from '../../src/tuple';
+} from '../../dist/tuple.js';
 
 import {
   QuantilesDoublesSketch,
   QuantilesFloatsSketch,
   QuantilesIntsSketch,
   QuantilesSketch,
-} from '../../src/quantiles';
+} from '../../dist/quantiles.js';
 import {
   EbppsSketch,
   ReservoirItemsSketch,
@@ -62,8 +68,8 @@ import {
   ReservoirLongsUnion,
   VarOptSketch,
   VarOptUnion,
-} from '../../src/sampling';
-import { TDigestDouble, TDigestFloat } from '../../src/tdigest';
+} from '../../dist/sampling.js';
+import { TDigestDouble, TDigestFloat } from '../../dist/tdigest.js';
 import {
   CompactThetaSketch,
   ThetaANotB,
@@ -71,7 +77,7 @@ import {
   ThetaJaccardSimilarity,
   ThetaUnion,
   UpdateThetaSketch,
-} from '../../src/theta';
+} from '../../dist/theta.js';
 
 export const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
@@ -500,9 +506,9 @@ const varopt: Target = {
       const sk = new VarOptSketch<number>({ k: 16, random: rnd(n) });
       for (let i = 0; i < n; ++i) sk.update(i, 1 + (i % 5));
       out.push([`fresh_double_n${n}`, sk.serialize(SERDE.double), 0]);
-      const g = VarOptSketch.newGadget<string>(8, rnd(n + 1));
-      for (let i = 0; i < n; ++i) g.updateMarked(word(i), 1 + (i % 4), i % 3 === 0);
-      out.push([`fresh_gadget_string_n${n}`, g.serialize(SERDE.string), 3]);
+      const strings = new VarOptSketch<string>({ k: 8, random: rnd(n + 1) });
+      for (let i = 0; i < n; ++i) strings.update(word(i), 1 + (i % 4));
+      out.push([`fresh_string_n${n}`, strings.serialize(SERDE.string), 3]);
     }
     return out;
   },

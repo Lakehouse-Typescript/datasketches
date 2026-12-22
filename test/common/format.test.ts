@@ -29,4 +29,8 @@ describe('formatDouble', () => {
     expect(formatDouble(0.5, 1)).toBe('0.5');
     expect(formatDouble(2.5, 1)).toBe('2');
   });
+
+  it('pads the exact digits when precision exceeds the full representation', () => {
+    expect(formatDouble(1, 100)).toBe('1');
+  });
 });

@@ -1,15 +1,10 @@
+import { SketchFormatError } from '../error-definitions.js';
 /*
  * Little-endian binary reader/writer used by all sketch serializers.
  * All DataSketches binary formats are little-endian.
  */
 
-/** Thrown when serialized input is truncated or malformed. */
-export class SketchFormatError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SketchFormatError';
-  }
-}
+export { SketchFormatError } from '../error-definitions.js';
 
 /**
  * Growable little-endian byte buffer writer, used by every serializer and by custom
@@ -352,7 +347,7 @@ export class ByteReader {
 
   /** Returns a copy of the next `n` bytes. */
   bytesCopy(n: number): Uint8Array {
-    return this.bytesView(n).slice();
+    return Uint8Array.from(this.bytesView(n));
   }
 }
 

@@ -5,6 +5,7 @@
  */
 
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
+import { checkedWeightSum } from '../common/weight';
 import { defaultRandom, type RandomSource } from '../common/random';
 import type { SerDe } from '../common/serde';
 import { EbppsSample, fracPart } from './ebpps-sample';
@@ -117,14 +118,19 @@ export class EbppsSketch<T> {
     }
     if (weight === 0.0) return;
 
-    const newCumWt = this.cumulativeWt + weight;
+    const newCumWt = checkedWeightSum(this.cumulativeWt, weight);
     const newWtMax = Math.max(this.wtMax, weight);
     const newRho = Math.min(1.0 / newWtMax, this.k / newCumWt);
+    if (!Number.isFinite(newRho) || newRho <= 0) {
+      throw new RangeError('Weight is outside the supported EBPPS range');
+    }
+    if (!Number.isSafeInteger(this.n + 1)) throw new RangeError('Item count exceeds the safe integer range');
 
     if (this.cumulativeWt > 0.0) this.sample.downsample(newRho / this.rho);
 
-    this.tmp.replaceContent(item, newRho * weight);
+    this.tmp.replaceContent(item, Math.min(1, newRho * weight));
     this.sample.merge(this.tmp);
+    this.sample.limit(this.k);
 
     this.cumulativeWt = newCumWt;
     this.wtMax = newWtMax;
@@ -139,6 +145,10 @@ export class EbppsSketch<T> {
    */
   merge(other: EbppsSketch<T>): void {
     if (other.cumulativeWt === 0.0) return;
+    checkedWeightSum(this.cumulativeWt, other.cumulativeWt);
+    if (!Number.isSafeInteger(this.n + other.n))
+      throw new RangeError('Item count exceeds the safe integer range');
+    if (other === this) other = other.copy(this.random);
     if (other.cumulativeWt > this.cumulativeWt) {
       // need to swap this with other: make a copy of other, merge this into it, take the result
       const copy = other.copy(this.random);
@@ -162,6 +172,14 @@ export class EbppsSketch<T> {
     this.k = Math.min(this.k, other.k);
     const newN = this.n + other.n;
 
+    // A swapped-in sketch may need to fit the empty destination's smaller k.
+    if (other.n === 0) {
+      const newRho = Math.min(1.0 / this.wtMax, this.k / this.cumulativeWt);
+      this.sample.downsample(newRho / this.rho);
+      this.rho = newRho;
+      return;
+    }
+
     // Insert other's items with the cumulative weight split between the input items. We repeat
     // the same process for full items and the partial item, scaling the input weight
     // appropriately. We handle all C input items, meaning we always process the partial item
@@ -170,11 +188,13 @@ export class EbppsSketch<T> {
     const items = otherSample.data.slice();
     for (let i = 0; i < items.length; ++i) {
       // newWtMax is pre-computed
-      const newCumWt = this.cumulativeWt + avgWt;
+      const sum = this.cumulativeWt + avgWt;
+      const newCumWt = Number.isFinite(sum) ? sum : finalCumWt;
       const newRho = Math.min(1.0 / newWtMax, this.k / newCumWt);
       if (this.cumulativeWt > 0.0) this.sample.downsample(newRho / this.rho);
-      this.tmp.replaceContent(items[i]!, newRho * avgWt);
+      this.tmp.replaceContent(items[i]!, Math.min(1, newRho * avgWt));
       this.sample.merge(this.tmp);
+      this.sample.limit(this.k);
       this.cumulativeWt = newCumWt;
       this.rho = newRho;
     }
@@ -182,11 +202,13 @@ export class EbppsSketch<T> {
     // insert partial item with weight scaled by the fractional part of C
     if (otherSample.hasPartial) {
       const otherCFrac = fracPart(otherSample.c);
-      const newCumWt = this.cumulativeWt + otherCFrac * avgWt;
+      const sum = this.cumulativeWt + otherCFrac * avgWt;
+      const newCumWt = Number.isFinite(sum) ? sum : finalCumWt;
       const newRho = Math.min(1.0 / newWtMax, this.k / newCumWt);
       if (this.cumulativeWt > 0.0) this.sample.downsample(newRho / this.rho);
-      this.tmp.replaceContent(otherSample.partialItem as T, newRho * otherCFrac * avgWt);
+      this.tmp.replaceContent(otherSample.partialItem as T, Math.min(1, newRho * otherCFrac * avgWt));
       this.sample.merge(this.tmp);
+      this.sample.limit(this.k);
       this.cumulativeWt = newCumWt;
       this.rho = newRho;
     }
@@ -194,6 +216,7 @@ export class EbppsSketch<T> {
     // avoid numeric issues by setting cumulative weight to the pre-computed value
     this.cumulativeWt = finalCumWt;
     this.wtMax = newWtMax;
+    this.rho = Math.min(1.0 / newWtMax, this.k / finalCumWt);
     this.n = newN;
   }
 
@@ -342,8 +365,13 @@ export class EbppsSketch<T> {
       throw new SketchFormatError(`Possible Corruption: maxWt must be in (0, cumWt]: ${wtMax}`);
     }
     const rho = rd.f64();
-    if (!(rho > 0.0 && rho <= 1.0)) {
-      throw new SketchFormatError(`Possible Corruption: rho must be in (0.0, 1.0]: ${rho}`);
+    // Rho is an inverse weight and can exceed 1 when all weights are below 1.
+    if (!(rho > 0.0) || !Number.isFinite(rho)) {
+      throw new SketchFormatError(`Possible Corruption: rho must be positive and finite: ${rho}`);
+    }
+    const expectedRho = Math.min(1.0 / wtMax, k / cumulativeWt);
+    if (!Number.isFinite(expectedRho) || Math.abs(rho - expectedRho) > 1e-12 * expectedRho) {
+      throw new SketchFormatError(`Possible Corruption: rho does not match the weights: ${rho}`);
     }
 
     // C is part of the sample, not the preamble; it may be very slightly larger than k
@@ -351,12 +379,17 @@ export class EbppsSketch<T> {
     if (!(c > 0.0) || !(c < k + 1)) {
       throw new SketchFormatError(`Possible Corruption: c must be in (0, k]: ${c}`);
     }
+    const expectedC = expectedRho * cumulativeWt;
+    if (c - k > 1e-8 * k || Math.abs(c - expectedC) > 1e-8 * expectedC) {
+      throw new SketchFormatError(`Possible Corruption: c does not match the weights: ${c}`);
+    }
     const cInt = Math.trunc(c);
     const hasPartial = c - cInt !== 0.0;
     if (hasPartial !== hasPartialFlag) {
       throw new SketchFormatError('sketch fails internal consistency check');
     }
     const numItems = cInt + (hasPartial ? 1 : 0);
+    if (numItems > n) throw new SketchFormatError('Possible Corruption: sample size exceeds n');
     const items = serde.deserialize(rd, numItems);
     if (items.length !== numItems)
       throw new SketchFormatError('SerDe returned an unexpected number of items');
@@ -368,6 +401,7 @@ export class EbppsSketch<T> {
     sk.wtMax = wtMax;
     sk.rho = rho;
     sk.sample = EbppsSample.fromState(random, items, partial, c);
+    sk.sample.limit(k);
     return sk;
   }
 

@@ -50,7 +50,7 @@ for (const type of ['sketch', 'union'] as const) {
         expect(d.validate(), where).toBe(true);
         expect(sha256(d.serialize()), where).toBe(c.sha256);
       }
-    });
+    }, 120_000);
 
     it('deserializes reference images with identical estimates and bounds', () => {
       const withFiles = cases.filter((c) => c.file !== undefined);

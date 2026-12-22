@@ -168,6 +168,10 @@ describe('FrequentLongsSketch', () => {
       '1,10,3,5,0,0,0,12,', // not a power of 2
       '1,10,3,0,x,0,0,8,', // not a number
       '1,10,3,0,1,0,1,8,99999999999999999999,1,', // long out of range
+      '1,10,3,0,-1,0,0,8,', // negative stream weight
+      '1,10,3,4,0,0,0,24,', // map length is not a power of 2
+      '1,10,3,0,1,0,1,8,1,99999999999999999999,', // count outside the safe integer range
+      '1,10,3,0,1,0,1,8,x,1,', // non-numeric key
       '1,10,3,', // too short
     ];
     for (const s of bad) expect(() => FrequentLongsSketch.fromString(s), s).toThrow(SketchFormatError);
@@ -189,6 +193,7 @@ describe('FrequentLongsSketch', () => {
     expect(() => FrequentLongsSketch.deserialize(bad(5, 4))).toThrow(SketchFormatError);
     expect(() => FrequentLongsSketch.deserialize(bad(4, 2))).toThrow(SketchFormatError);
     expect(() => FrequentLongsSketch.deserialize(bad(4, 4))).toThrow(SketchFormatError);
+    expect(() => FrequentLongsSketch.deserialize(bad(3, 31))).toThrow(SketchFormatError);
     const zeroWeight = good.slice();
     zeroWeight.fill(0, 16, 24);
     expect(() => FrequentLongsSketch.deserialize(zeroWeight)).toThrow(SketchFormatError);

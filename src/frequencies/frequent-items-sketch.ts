@@ -8,6 +8,7 @@
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { SerDe } from '../common/serde';
 import { formatDouble } from '../common/format';
+import { checkedWeightSum } from '../common/weight';
 import { cppSort } from './cpp-sort';
 import { defaultItemHasher, type FrequentItemsHasher } from './item-hashers';
 import { mapCapacity, ReversePurgeHashMap } from './reverse-purge-hash-map';
@@ -184,8 +185,22 @@ export class FrequentItemsSketch<T> {
   update(item: T, weight = 1): void {
     this.checkWeight(weight);
     if (weight === 0) return;
-    this.totalWeight += weight;
-    this.offset += this.map.adjustOrInsert(item, weight);
+    const totalWeight = checkedWeightSum(this.totalWeight, weight, this.weightType === 'uint64');
+    const map = this.map;
+    const stage = this.weightType === 'float64' && totalWeight > Number.MAX_VALUE / 2;
+    if (stage) this.map = map.copy();
+    try {
+      this.addWeight(item, weight, totalWeight);
+    } catch (error) {
+      if (stage) this.map = map;
+      throw error;
+    }
+  }
+
+  private addWeight(item: T, weight: number, totalWeight: number): void {
+    const purged = this.map.adjustOrInsert(item, weight);
+    this.offset = checkedWeightSum(this.offset, purged, this.weightType === 'uint64');
+    this.totalWeight = totalWeight;
   }
 
   private checkWeight(weight: number): void {
@@ -211,7 +226,11 @@ export class FrequentItemsSketch<T> {
       );
     }
     if (other.isEmpty()) return;
-    const mergedTotalWeight = this.totalWeight + other.totalWeight;
+    const mergedTotalWeight = checkedWeightSum(
+      this.totalWeight,
+      other.totalWeight,
+      this.weightType === 'uint64',
+    );
     const otherOffset = other.offset;
     const m = other.map;
     const indices = m.activeIndices();
@@ -221,9 +240,31 @@ export class FrequentItemsSketch<T> {
       items[i] = m.keyAt(indices[i]!);
       weights[i] = m.valueAt(indices[i]!);
     }
-    for (let i = 0; i < items.length; i++) this.update(items[i]!, weights[i]!);
-    this.offset += otherOffset;
-    this.totalWeight = mergedTotalWeight;
+    // Near the finite limit, adding counters in a different order can overflow even when the
+    // combined totals are finite. Keep the original table until the merge succeeds.
+    const map = this.map;
+    const offset = this.offset;
+    const totalWeight = this.totalWeight;
+    const stage = this.weightType === 'float64' && mergedTotalWeight > Number.MAX_VALUE / 2;
+    if (stage) this.map = map.copy();
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const weight = weights[i]!;
+        if (weight !== 0) {
+          const total = checkedWeightSum(this.totalWeight, weight, this.weightType === 'uint64');
+          this.addWeight(items[i]!, weight, total);
+        }
+      }
+      this.offset = checkedWeightSum(this.offset, otherOffset, this.weightType === 'uint64');
+      this.totalWeight = mergedTotalWeight;
+    } catch (error) {
+      if (stage) {
+        this.map = map;
+        this.offset = offset;
+        this.totalWeight = totalWeight;
+      }
+      throw error;
+    }
   }
 
   /** Resets to the empty state; the maximum map size, hasher and weight type are kept. */
@@ -450,24 +491,53 @@ export class FrequentItemsSketch<T> {
     const readWeight = weightType === 'uint64' ? () => r.u64n('weight') : () => r.f64();
     const totalWeight = readWeight();
     const offset = readWeight();
-    if (!(totalWeight > 0)) {
+    if (!(totalWeight > 0) || !Number.isFinite(totalWeight)) {
       throw new SketchFormatError('Possible corruption: total weight of a non-empty sketch must be positive');
+    }
+    if (!(offset >= 0 && offset <= totalWeight) || !Number.isFinite(offset)) {
+      throw new SketchFormatError('Possible corruption: invalid offset');
     }
     if (numItems > mapCapacity(lgCurSize)) {
       throw new SketchFormatError(`Possible corruption: ${numItems} items exceed the map capacity`);
     }
     r.need(8 * numItems, 'weights');
     const weights = new Float64Array(numItems);
-    for (let i = 0; i < numItems; i++) weights[i] = readWeight();
+    let retainedWeight = 0;
+    const floating = weightType === 'float64';
+    for (let i = 0; i < numItems; i++) {
+      const wt = readWeight();
+      if (!(wt >= 0) || !Number.isFinite(wt)) {
+        throw new SketchFormatError(`Possible corruption: invalid weight ${wt}`);
+      }
+      weights[i] = wt;
+      // Normalize before adding so a different iteration order cannot overflow the sum.
+      retainedWeight += floating ? wt / totalWeight : wt;
+    }
+    const accountedWeight = retainedWeight + (floating ? offset / totalWeight : offset);
+    const expectedWeight = floating ? 1 : totalWeight;
+    // Floating-point totals and retained counters can have different addition orders.
+    const tolerance = floating ? 1e-8 : 0;
+    if (
+      !Number.isFinite(accountedWeight) ||
+      (!floating && !Number.isSafeInteger(accountedWeight)) ||
+      accountedWeight - expectedWeight > tolerance ||
+      (offset === 0 && Math.abs(retainedWeight - expectedWeight) > tolerance)
+    ) {
+      throw new SketchFormatError('Possible corruption: weights disagree with the total');
+    }
     const items = serde.deserialize(r, numItems);
+    if (items.length !== numItems)
+      throw new SketchFormatError('SerDe returned an unexpected number of items');
     const sketch = new FrequentItemsSketch<T>(opts);
     for (let i = 0; i < numItems; i++) {
       const wt = weights[i]!;
-      if (!(wt >= 0) || !Number.isFinite(wt))
-        throw new SketchFormatError(`Possible corruption: invalid weight ${wt}`);
+      if (wt === 0) continue;
       try {
-        sketch.update(items[i]!, wt);
+        const item = items[i]!;
+        if (sketch.map.get(item) > 0) throw new SketchFormatError('Possible corruption: duplicate item');
+        sketch.map.adjustOrInsert(item, wt);
       } catch (e) {
+        if (e instanceof SketchFormatError) throw e;
         // map invariant errors (e.g. the drift limit) can only come from a malformed image
         if (e instanceof Error && !(e instanceof TypeError)) {
           throw new SketchFormatError(`Possible corruption: ${e.message}`);

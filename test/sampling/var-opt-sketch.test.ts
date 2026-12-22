@@ -122,6 +122,23 @@ describe('VarOptSketch deserialization errors', () => {
     expect(() => VarOptSketch.deserialize(b, { serde: ints })).toThrow(SketchFormatError);
   });
 
+  it('rejects empty and full images with inconsistent preambles and counts', () => {
+    const empty = new VarOptSketch<number>({ k: 10 }).serialize(ints);
+    const badEmpty = empty.slice();
+    badEmpty[0] = 2 | (badEmpty[0]! & 0xc0);
+    expect(() => VarOptSketch.deserialize(badEmpty, { serde: ints })).toThrow(/Preamble longs must be 1/);
+
+    const full = createUnweightedSketch(10, 20).serialize(ints);
+    const warmupFlag = full.slice();
+    warmupFlag[0] = 3 | (warmupFlag[0]! & 0xc0);
+    expect(() => VarOptSketch.deserialize(warmupFlag, { serde: ints })).toThrow(/n > k but not in full mode/);
+
+    const wrongCounts = full.slice();
+    putU32(wrongCounts, 16, 0);
+    putU32(wrongCounts, 20, 0);
+    expect(() => VarOptSketch.deserialize(wrongCounts, { serde: ints })).toThrow(/h \+ r != k/);
+  });
+
   it('non-empty degenerate sketch', () => {
     const sk = new VarOptSketch<string>({ k: 12, resizeFactor: ResizeFactor.X2 });
     const src = sk.serialize(strings);

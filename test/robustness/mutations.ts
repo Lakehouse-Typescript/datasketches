@@ -2,7 +2,7 @@
  * Deterministic (seeded) mutations of serialized sketches for the robustness suite.
  * Runs both under vitest and inside the plain-Node fuzz worker (no vitest imports here).
  */
-import { Xoshiro128Random } from '../../src/common/random';
+import { Xoshiro128Random } from '../../dist/common.js';
 
 /** A mutated input with a short description of how it was derived. */
 export interface Mutant {

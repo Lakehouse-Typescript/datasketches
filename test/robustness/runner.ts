@@ -3,7 +3,7 @@
  * classifying every outcome. Used inside a worker thread (see harness.ts) so that a hanging
  * case can be detected and the worker terminated; it can also run in-process.
  */
-import { SketchFormatError } from '../../src/common/byte-io';
+import { SketchFormatError } from '../../dist/common.js';
 import { AllocationBudgetError, installAllocationGuard, withAllocationBudget } from './alloc-guard';
 import { DEFAULT_PLAN, mutate, randomInputs, toHex, type MutationPlan } from './mutations';
 import {

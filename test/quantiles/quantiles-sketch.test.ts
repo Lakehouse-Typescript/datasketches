@@ -869,6 +869,12 @@ describe('classic Quantiles sketch', () => {
     approx(QuantilesSketchBase.getNormalizedRankError(128, false), RANK_EPS_FOR_K_128, 0.004);
   });
 
+  it('rejects a random source without nextDouble', () => {
+    expect(() => new QuantilesDoublesSketch({ random: {} as never })).toThrow(
+      'random must implement RandomSource',
+    );
+  });
+
   it('iterates base buffer items first, then levels with doubling weights', () => {
     const k = 4;
     const sk = doubles(k);

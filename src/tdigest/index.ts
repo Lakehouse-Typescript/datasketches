@@ -8,4 +8,5 @@ export {
   TDigestFloat,
   type TDigestCentroid,
   type TDigestOptions,
+  type TDigestQuantileOptions,
 } from './tdigest';

@@ -4,8 +4,8 @@
  * - it reads TypeScript digests and returns exactly the same query results.
  *
  * - Python (`datasketches` 5.2.0, C++ bindings): compat/python/tdigest_verify.py checks image
- *   reading and round-tripping. Its centroid merge and quantile arithmetic are version-specific;
- *   float ranks, CDF and PMF are compared within 1e-6.
+ *   reading and round-tripping. Its quantile interpolation is selected explicitly;
+ *   float ranks, quantiles, CDF and PMF are compared within 1e-6.
  * - optionally, the C++ library itself: with DATASKETCHES_CPP pointing to a datasketches-cpp
  *   checkout, compat/cpp/tdigest_ref.cpp is compiled and run on the same files.
  * - optionally, datasketches-java: with DATASKETCHES_JAVA_JAR set, compat/java/tdigest_reference.java
@@ -174,6 +174,7 @@ interface PyResult {
   min?: number;
   max?: number;
   ranks?: number[];
+  quantiles?: number[];
   cdf?: number[];
   pmf?: number[];
   reserialized: string;
@@ -196,6 +197,7 @@ describe.skipIf(!pythonAvailable())('t-Digest: TypeScript -> reference (Python b
     writeFileSync(manifestPath, JSON.stringify(manifest.map(({ copy: _c, bytes: _b, ...m }) => m)));
     const results = runPython<PyResult[]>('tdigest_verify.py', [manifestPath]);
     expect(results.length).toBe(all.length);
+    let differentFromCurrent = 0;
     for (let i = 0; i < all.length; i++) {
       const c = all[i]!;
       const m = manifest[i]!;
@@ -215,11 +217,57 @@ describe.skipIf(!pythonAvailable())('t-Digest: TypeScript -> reference (Python b
           ctx,
           'ranks',
         );
-        for (const r of m.fractions) td.getQuantile(r); // same side effects as the reference
+        const legacyQuantiles = m.fractions.map((rank) =>
+          td.getQuantile(rank, { interpolation: 'apache-5.2' }),
+        );
+        expectPythonQueries(r.quantiles!, legacyQuantiles, c.type, ctx, 'quantiles');
+        for (let j = 0; j < m.fractions.length; j++) {
+          if (Math.abs(td.getQuantile(m.fractions[j]!) - legacyQuantiles[j]!) > 1e-6) {
+            differentFromCurrent++;
+          }
+        }
         expectPythonQueries(r.cdf!, td.getCDF(m.splitPoints), c.type, ctx, 'CDF');
         expectPythonQueries(r.pmf!, td.getPMF(m.splitPoints), c.type, ctx, 'PMF');
       }
       expect(r.reserialized, ctx).toBe(hex(td.serialize()));
+    }
+    expect(differentFromCurrent).toBeGreaterThan(0);
+  });
+});
+
+describe.skipIf(!pythonAvailable())('t-Digest: Apache 5.2 -> TypeScript', () => {
+  it('reads independently built digests and reproduces both interpolation modes', () => {
+    interface NativeCase {
+      kind: DigestType;
+      k: number;
+      n: number;
+      pattern: string;
+      image: string;
+      min: number;
+      max: number;
+      quantiles: number[];
+    }
+    const { ranks, cases: native } = runPython<{ ranks: number[]; cases: NativeCase[] }>('tdigest_native.py');
+    expect(native).toHaveLength(48);
+    for (const c of native) {
+      const context = `${c.kind}/${c.k}/${c.n}/${c.pattern}`;
+      const digest = deserialize(c.kind, Buffer.from(c.image, 'hex'));
+      expect(digest.getTotalWeight(), context).toBe(c.n);
+      expect(digest.getMinValue(), context).toBe(c.min);
+      expect(digest.getMaxValue(), context).toBe(c.max);
+      expectPythonQueries(
+        ranks.map((rank) => digest.getQuantile(rank, { interpolation: 'apache-5.2' })),
+        c.quantiles,
+        c.kind,
+        context,
+        'quantiles',
+      );
+      const current = ranks.map((rank) => digest.getQuantile(rank));
+      for (let i = 0; i < current.length; i++) {
+        expect(current[i], context).toBeGreaterThanOrEqual(c.min);
+        expect(current[i], context).toBeLessThanOrEqual(c.max);
+        if (i > 0) expect(current[i], context).toBeGreaterThanOrEqual(current[i - 1]!);
+      }
     }
   });
 });

@@ -20,7 +20,11 @@ const families = [
   'density',
 ];
 
-const entry: Record<string, string> = { index: 'src/index.ts', common: 'src/common/index.ts' };
+const entry: Record<string, string> = {
+  index: 'src/index.ts',
+  common: 'src/common/index.ts',
+  'error-catalog': 'src/error-catalog.ts',
+};
 for (const f of families) entry[f] = `src/${f}/index.ts`;
 
 export default defineConfig([

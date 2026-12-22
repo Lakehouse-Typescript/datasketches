@@ -169,9 +169,9 @@ describe('README examples', () => {
     const freq = cms.getEstimate(7); // >= 200, and <= 200 + 1% of total weight w.h.p.
 
     const bloom = BloomFilter.createByAccuracy(100_000, 0.01);
-    bloom.update('alice');
-    const maybe = bloom.query('alice'); // true
-    const no = bloom.query('bob'); // false (with probability ~99%)
+    bloom.update('item-1');
+    const maybe = bloom.query('item-1'); // true
+    const no = bloom.query('item-2'); // false (with probability ~99%)
 
     expect(freq).toBeGreaterThanOrEqual(200);
     expect(freq).toBeLessThanOrEqual(200 + 0.01 * 20_000);
@@ -183,9 +183,9 @@ describe('README examples', () => {
     // count distinct users and total spend per user, then merge across shards
     const shard1 = new UpdateTupleSketch<number, number>({ lgK: 12, policy: new AccumulatorPolicy() });
     const shard2 = new UpdateTupleSketch<number, number>({ lgK: 12, policy: new AccumulatorPolicy() });
-    shard1.update('alice', 10);
-    shard1.update('bob', 5);
-    shard2.update('alice', 7);
+    shard1.update('item-1', 10);
+    shard1.update('item-2', 5);
+    shard2.update('item-1', 7);
     const union = new TupleUnion<number>({ lgK: 12, policy: new AccumulatorPolicy() });
     union.update(shard1);
     union.update(shard2);

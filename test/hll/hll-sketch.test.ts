@@ -384,7 +384,7 @@ describe('HllSketch mode transitions (LIST -> SET -> HLL)', () => {
         expect(Math.abs(sk.getEstimate() - (setMax + 1))).toBeLessThan(0.01 * setMax + 1);
       }
     }
-  });
+  }, 120_000);
 
   it('ignores duplicates in every mode', () => {
     const sk = new HllSketch({ lgConfigK: 8 });

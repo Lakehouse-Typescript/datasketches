@@ -7,6 +7,7 @@
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import { defaultRandom, type RandomSource } from '../common/random';
 import type { SerDe } from '../common/serde';
+import { checkedWeightSum } from '../common/weight';
 import { ReservoirItemsSketch } from './reservoir-items-sketch';
 import { checkIntRange, requireSerde } from './sampling-util';
 import { VAR_OPT_MAX_K, VarOptSketch, type VarOptDeserializeOptions } from './var-opt-sketch';
@@ -111,6 +112,35 @@ export class VarOptUnion<T> {
    * sketch is not modified.
    */
   update(sketch: VarOptSketch<T> | ReservoirItemsSketch<T>): void {
+    if (!Number.isSafeInteger(this.n + sketch.getN())) {
+      throw new RangeError('Item count exceeds the safe integer range');
+    }
+    // A reservoir's adjusted weights sum to its stream length.
+    const weight = sketch instanceof ReservoirItemsSketch ? sketch.getN() : sketch['totalWeight'];
+    const totalWeight = checkedWeightSum(this.gadget['totalWeight'], weight);
+    if (totalWeight <= Number.MAX_VALUE / 2) {
+      this.mergeSketch(sketch);
+      return;
+    }
+
+    // Individual adjusted weights can overflow through rounding even when their sum is finite.
+    const gadget = this.gadget;
+    const n = this.n;
+    const numer = this.outerTauNumer;
+    const denom = this.outerTauDenom;
+    this.gadget = gadget.copyAs(false, gadget.getN());
+    try {
+      this.mergeSketch(sketch);
+    } catch (error) {
+      this.gadget = gadget;
+      this.n = n;
+      this.outerTauNumer = numer;
+      this.outerTauDenom = denom;
+      throw error;
+    }
+  }
+
+  private mergeSketch(sketch: VarOptSketch<T> | ReservoirItemsSketch<T>): void {
     if (sketch instanceof ReservoirItemsSketch) {
       this.mergeReservoirInto(sketch);
     } else {
@@ -160,7 +190,7 @@ export class VarOptUnion<T> {
         // Ok if previous equality test isn't quite perfect. Mistakes in either direction should
         // be fairly benign. Without conceptually changing outer_tau, update numerator and
         // denominator. In particular, add the total weight of the incoming reservoir.
-        this.outerTauNumer += totalWtR;
+        this.outerTauNumer = checkedWeightSum(this.outerTauNumer, totalWtR);
         this.outerTauDenom += r;
       }
       // do nothing if sketch's tau is smaller than outer_tau
@@ -197,7 +227,7 @@ export class VarOptUnion<T> {
         this.outerTauNumer = reservoirN;
         this.outerTauDenom = reservoirK;
       } else if (reservoirTau === outerTau) {
-        this.outerTauNumer += reservoirN;
+        this.outerTauNumer = checkedWeightSum(this.outerTauNumer, reservoirN);
         this.outerTauDenom += reservoirK;
       }
     }

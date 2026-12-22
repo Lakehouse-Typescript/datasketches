@@ -520,9 +520,14 @@ describe('summaries and policies', () => {
   it('IntegerSummary uses Java int arithmetic', () => {
     const s = new IntegerSummary(SummaryMode.Sum, 2147483647);
     expect(s.update(1).getValue()).toBe(-2147483648);
-    expect(new IntegerSummary(SummaryMode.Min).getValue()).toBe(2147483647);
-    expect(new IntegerSummary(SummaryMode.Max).getValue()).toBe(-2147483648);
+    const min = new IntegerSummary(SummaryMode.Min);
+    expect(min.getValue()).toBe(2147483647);
+    expect(min.update(2147483646).getValue()).toBe(2147483646);
+    const max = new IntegerSummary(SummaryMode.Max);
+    expect(max.getValue()).toBe(-2147483648);
+    expect(max.update(-2147483647).getValue()).toBe(-2147483647);
     expect(new IntegerSummary(SummaryMode.Max).update(3.9).getValue()).toBe(3);
+    expect(min.toString()).toBe('2147483646');
   });
 
   it('set operations create new summaries', () => {
@@ -534,9 +539,10 @@ describe('summaries and policies', () => {
     expect(ops.unionPolicy.combine(a, b).getMode()).toBe(SummaryMode.Max);
     expect(a.getValue()).toBe(2);
     const iops = new IntegerSummarySetOperations();
-    expect(
-      iops.union(new IntegerSummary(SummaryMode.Sum, 2), new IntegerSummary(SummaryMode.Sum, 3)).getValue(),
-    ).toBe(5);
+    const ia = new IntegerSummary(SummaryMode.Sum, 2);
+    const ib = new IntegerSummary(SummaryMode.Sum, 3);
+    expect(iops.union(ia, ib).getValue()).toBe(5);
+    expect(iops.intersection(ia, ib).getValue()).toBe(5);
   });
 
   it('Java summary SerDes round trip and validate', () => {
@@ -553,6 +559,7 @@ describe('summaries and policies', () => {
       [...sk.compact()].map((e) => [e.summary.getValue(), SummaryMode.Min]),
     );
     const bytes = ik.compact().serialize(new IntegerSummarySerDe());
+    expect(new IntegerSummarySerDe().sizeOfItem()).toBe(5);
     const i = CompactTupleSketch.deserialize(bytes, { serde: new IntegerSummarySerDe() });
     for (const e of i) expect(e.summary.getValue()).toBe(1);
     bytes[16 + 8 + 4] = 9; // invalid mode of the first summary

@@ -70,6 +70,9 @@ describe('correctly rounded log / exp / pow', () => {
     expect(crPow(2, 1024)).toBe(Infinity);
     expect(crPow(2, -1074)).toBe(5e-324);
     expect(crPow(2, -1076)).toBe(0);
+    expect(crPow(5e-324, 1)).toBe(5e-324);
+    expect(crPow(5e-324, 2)).toBe(0);
+    expect(crPow(3 * 2 ** -539, 2)).toBe(5e-324);
     expect(crPow(4, 0.5)).toBe(2);
     expect(crPow(10, 22)).toBe(1e22);
   });

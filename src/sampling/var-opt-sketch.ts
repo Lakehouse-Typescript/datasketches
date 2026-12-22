@@ -9,6 +9,7 @@ import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import { defaultRandom, type RandomSource } from '../common/random';
 import type { ResizeFactor } from '../common/resize-factor';
 import type { SerDe } from '../common/serde';
+import { checkedWeightSum } from '../common/weight';
 import {
   ceilLog2,
   checkIntRange,
@@ -90,6 +91,7 @@ export class VarOptSketch<T> {
   private r = 0; // number of items in reservoir-like region
   private n = 0; // total number of items processed by sketch
   private totalWtR = 0; // total weight of items in reservoir-like area
+  private totalWeight = 0; // total weight of the input stream
   private readonly rf: ResizeFactor;
   private currItemsAlloc: number; // logical (reference) allocated array size
   private data: (T | undefined)[];
@@ -198,13 +200,17 @@ export class VarOptSketch<T> {
       return { lowerBound: 0, estimate: 0, upperBound: 0, totalSketchWeight: 0 };
     }
 
+    const addWeight = (a: number, b: number): number => {
+      const sum = a + b;
+      return Number.isFinite(sum) ? sum : this.totalWeight;
+    };
     let totalWtH = 0.0;
     let hTrueWt = 0.0;
     let idx = 0;
     for (; idx < this.h; ++idx) {
       const wt = this.weights[idx]!;
-      totalWtH += wt;
-      if (predicate(this.data[idx] as T)) hTrueWt += wt;
+      totalWtH = addWeight(totalWtH, wt);
+      if (predicate(this.data[idx] as T)) hTrueWt = addWeight(hTrueWt, wt);
     }
 
     // if only heavy items, we have an exact answer
@@ -230,10 +236,10 @@ export class VarOptSketch<T> {
     const ubTrueFraction = pseudoHypergeometricUBonP(this.r, rTrueCount, effectiveSamplingRate);
 
     return {
-      lowerBound: hTrueWt + this.totalWtR * lbTrueFraction,
-      estimate: hTrueWt + this.totalWtR * estimatedTrueFraction,
-      upperBound: hTrueWt + this.totalWtR * ubTrueFraction,
-      totalSketchWeight: totalWtH + this.totalWtR,
+      lowerBound: addWeight(hTrueWt, this.totalWtR * lbTrueFraction),
+      estimate: addWeight(hTrueWt, this.totalWtR * estimatedTrueFraction),
+      upperBound: addWeight(hTrueWt, this.totalWtR * ubTrueFraction),
+      totalSketchWeight: addWeight(totalWtH, this.totalWtR),
     };
   }
 
@@ -247,7 +253,31 @@ export class VarOptSketch<T> {
    * @throws RangeError if the weight is not positive and finite
    */
   update(item: T, weight = 1.0): void {
+    if (Number.isFinite(weight) && weight > 0 && this.totalWeight + weight > Number.MAX_VALUE / 2) {
+      checkedWeightSum(this.totalWeight, weight);
+      // Candidate sums can overflow in a different order than the stream total.
+      const copy = this.copyAs(false, this.n);
+      copy.updateInternal(item, weight, false);
+      this.adoptState(copy);
+      return;
+    }
     this.updateInternal(item, weight, false);
+  }
+
+  private adoptState(source: VarOptSketch<T>): void {
+    this.k = source.k;
+    this.h = source.h;
+    this.m = source.m;
+    this.r = source.r;
+    this.n = source.n;
+    this.totalWtR = source.totalWtR;
+    this.totalWeight = source.totalWeight;
+    this.currItemsAlloc = source.currItemsAlloc;
+    this.data = source.data;
+    this.weights = source.weights;
+    this.marks = source.marks;
+    this.numMarksInH = source.numMarksInH;
+    this.heapDirty = source.heapDirty;
   }
 
   /** Resets the sketch to its empty state, keeping k and the resize factor. */
@@ -263,15 +293,19 @@ export class VarOptSketch<T> {
     this.r = 0;
     this.numMarksInH = 0;
     this.totalWtR = 0.0;
+    this.totalWeight = 0.0;
     this.heapDirty = false;
   }
 
-  private updateInternal(item: T, weight: number, mark: boolean): void {
+  private updateInternal(item: T, weight: number, mark: boolean, countWeight = true): void {
     if (typeof weight !== 'number') throw new TypeError('weight must be a number');
     if (weight <= 0.0 || Number.isNaN(weight) || !Number.isFinite(weight)) {
       throw new RangeError(`Item weights must be positive and finite. Found: ${weight}`);
     }
 
+    const totalWeight = countWeight ? checkedWeightSum(this.totalWeight, weight) : this.totalWeight;
+    if (!Number.isSafeInteger(this.n + 1)) throw new RangeError('Item count exceeds the safe integer range');
+    this.totalWeight = totalWeight;
     ++this.n;
 
     if (this.r === 0) {
@@ -290,7 +324,7 @@ export class VarOptSketch<T> {
 
       // what tau would be if deletion candidates turn out to be R plus the new item
       // note: (r + 1) - 1 is intentional
-      const hypotheticalTau = (weight + this.totalWtR) / (this.r + 1 - 1);
+      const hypotheticalTau = checkedWeightSum(weight, this.totalWtR) / this.r;
 
       // is new item's turn to be considered for reservoir?
       const condition1 = this.h === 0 || weight <= this.peekMin();
@@ -340,7 +374,7 @@ export class VarOptSketch<T> {
     if (this.marks !== null) this.marks[mSlot] = mark ? 1 : 0;
     ++this.m;
 
-    this.growCandidateSet(this.totalWtR + weight, this.r + 1);
+    this.growCandidateSet(checkedWeightSum(this.totalWtR, weight), this.r + 1);
   }
 
   /* In the "heavy" case the new item has weight > old_tau, so would appear to the left of items
@@ -367,7 +401,7 @@ export class VarOptSketch<T> {
     // Any set of two items is downsample-able to one item,
     // so the two lightest items are a valid starting point for the following
     const mSlot = this.k - 1; // array is k+1, 1 in R, so slot before is M
-    this.growCandidateSet(this.weights[mSlot]! + this.totalWtR, 2);
+    this.growCandidateSet(checkedWeightSum(this.weights[mSlot]!, this.totalWtR), 2);
   }
 
   /**
@@ -409,7 +443,7 @@ export class VarOptSketch<T> {
       --this.k;
       --this.n; // will be re-incremented with the update
 
-      this.updateInternal(pulledItem, pulledWeight, pulledMark);
+      this.updateInternal(pulledItem, pulledWeight, pulledMark, false);
     } else if (this.h === 0 && this.r > 0) {
       // pure reservoir mode, so can simply eject a randomly chosen sample from the reservoir
       if (this.r < 2) throw new Error('r too small for pure reservoir mode');
@@ -467,7 +501,7 @@ export class VarOptSketch<T> {
 
     // The two lightest items are necessarily downsample-able to one item,
     // and are therefore a valid initial candidate set
-    this.growCandidateSet(this.weights[this.k - 1]! + this.totalWtR, 2);
+    this.growCandidateSet(checkedWeightSum(this.weights[this.k - 1]!, this.totalWtR), 2);
   }
 
   private convertToHeap(): void {
@@ -573,7 +607,7 @@ export class VarOptSketch<T> {
 
     while (this.h > 0) {
       const nextWt = this.peekMin();
-      const nextTotWt = wtCands + nextWt;
+      const nextTotWt = checkedWeightSum(wtCands, nextWt);
 
       // test for strict lightness of next prospect (denominator multiplied through)
       // ideally: (next_wt * (next_num_cands-1) < next_tot_wt) but can use num_cands directly
@@ -625,7 +659,12 @@ export class VarOptSketch<T> {
       // check if we keep the item in M or pick one from R
       // p(keep) = (num_cand - 1) * wt_M / wt_cand
       const wtMCand = this.weights[this.h]!; // slot of item in M is h
-      if (wtCands * nextDoubleExcludeZero(this.random) < (numCands - 1) * wtMCand) {
+      const draw = nextDoubleExcludeZero(this.random);
+      const keep =
+        wtCands > Number.MAX_VALUE / numCands
+          ? draw < (numCands - 1) * (wtMCand / wtCands)
+          : wtCands * draw < (numCands - 1) * wtMCand;
+      if (keep) {
         return this.pickRandomSlotInR(); // keep item in M
       }
       return this.h; // index of item in M
@@ -644,12 +683,13 @@ export class VarOptSketch<T> {
     const finalM = offset + this.m - 1;
     const numToKeep = numCands - 1;
 
+    const scale = wtCands > Number.MAX_VALUE / (numCands * (this.m + 1)) ? wtCands : 1;
     let leftSubtotal = 0.0;
-    let rightSubtotal = -1.0 * wtCands * nextDoubleExcludeZero(this.random);
+    let rightSubtotal = -(wtCands / scale) * nextDoubleExcludeZero(this.random);
 
     for (let i = offset; i <= finalM; ++i) {
-      leftSubtotal += numToKeep * this.weights[i]!;
-      rightSubtotal += wtCands;
+      leftSubtotal += numToKeep * (this.weights[i]! / scale);
+      rightSubtotal += wtCands / scale;
       if (leftSubtotal < rightSubtotal) return i;
     }
 
@@ -695,6 +735,7 @@ export class VarOptSketch<T> {
     sk.r = this.r;
     sk.n = adjustedN;
     sk.totalWtR = this.totalWtR;
+    sk.totalWeight = this.totalWeight;
     sk.currItemsAlloc = this.currItemsAlloc;
     sk.data = this.data.slice();
     sk.weights = this.weights.slice();
@@ -845,6 +886,7 @@ export class VarOptSketch<T> {
     const arraySize = validateAndGetTargetSize(preambleLongs, k, n, h, r, rf);
 
     let totalWtR = 0.0;
+    let totalWeight = 0.0;
     if (preambleLongs === PREAMBLE_LONGS_FULL) {
       totalWtR = rd.f64();
       if (Number.isNaN(totalWtR) || r === 0 || totalWtR <= 0.0 || !Number.isFinite(totalWtR)) {
@@ -853,6 +895,7 @@ export class VarOptSketch<T> {
             `Found r = ${r}, R region weight = ${totalWtR}`,
         );
       }
+      totalWeight = totalWtR;
     }
 
     // read the first h weights
@@ -867,6 +910,15 @@ export class VarOptSketch<T> {
         );
       }
       hWeights[i] = wt;
+      const sum = totalWeight + wt;
+      if (Number.isFinite(sum)) {
+        totalWeight = sum;
+      } else {
+        // Reconstructing the total in wire order can round above the finite limit.
+        const scaled = totalWeight / Number.MAX_VALUE + wt / Number.MAX_VALUE;
+        if (scaled > 1 + 1e-12) throw new SketchFormatError('Possible corruption: total weight overflow');
+        totalWeight = Number.MAX_VALUE;
+      }
     }
 
     // read the first h marks as packed bytes iff we have a gadget
@@ -909,6 +961,7 @@ export class VarOptSketch<T> {
     sk.r = r;
     sk.n = n;
     sk.totalWtR = totalWtR;
+    sk.totalWeight = totalWeight;
     sk.currItemsAlloc = arraySize;
     sk.heapDirty = r > 0 && h > 1;
     return sk;

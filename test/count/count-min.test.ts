@@ -246,6 +246,14 @@ describe('CountMinSketch updates and queries', () => {
     expect(s.getEstimate(-0)).toBe(s.getEstimate(0));
   });
 
+  it('hashes safe integers outside the int32 range as 64-bit words', () => {
+    const s = new CountMinSketch({ numHashes: 3, numBuckets: 1000 });
+    s.update(2 ** 40, 3);
+    s.update(-(2 ** 40), 2);
+    expect(s.getEstimate(2 ** 40)).toBe(3);
+    expect(s.getEstimate(-(2 ** 40))).toBe(2);
+  });
+
   it('int64 upper bounds truncate toward zero', () => {
     const s = new CountMinSketch({ numHashes: 1, numBuckets: 3 });
     s.update('a', -10);

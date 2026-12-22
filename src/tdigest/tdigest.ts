@@ -36,6 +36,12 @@ export interface TDigestOptions {
   k?: number;
 }
 
+/** Options for querying a t-Digest quantile. */
+export interface TDigestQuantileOptions {
+  /** Select Apache DataSketches C++ 5.2 interpolation. Defaults to the current C++ behavior. */
+  interpolation?: 'current' | 'apache-5.2';
+}
+
 /** A centroid of a t-Digest: the mean of a cluster of values and the number of values in it. */
 export interface TDigestCentroid {
   /** Mean of the values in the cluster. */
@@ -261,17 +267,16 @@ export abstract class TDigestBase {
         // centroid::add
         const m = means[last]!;
         const om = scratchMeans[i]!;
-        if (isFloat) {
-          const nw = (weights[last]! + w) % TWO32;
-          weights[last] = nw;
-          const fraction = w / nw;
-          const delta = fround(om - m);
-          means[last] = Number.isFinite(delta) ? m + delta * fraction : m * (1 - fraction) + om * fraction;
+        const nw = isFloat ? (weights[last]! + w) % TWO32 : weights[last]! + w;
+        weights[last] = nw;
+        const delta = isFloat ? fround(om - m) : om - m;
+        const product = isFloat ? fround(delta * fround(w)) : delta * w;
+        const increment = isFloat ? fround(product / fround(nw)) : product / nw;
+        const mean = m + increment;
+        if (Number.isFinite(mean)) {
+          means[last] = mean;
         } else {
-          const nw = weights[last]! + w;
-          weights[last] = nw;
           const fraction = w / nw;
-          const delta = om - m;
           means[last] = Number.isFinite(delta) ? m + delta * fraction : m * (1 - fraction) + om * fraction;
         }
       } else {
@@ -321,7 +326,10 @@ export abstract class TDigestBase {
       const span = isFloat ? fround(firstMean - min) : firstMean - min;
       if (span > 0) {
         if (value === min) return 0.5 / cw;
-        const ratio = ratioOfDifferences(value, min, firstMean, min);
+        const ratio =
+          isFloat && Number.isFinite(span)
+            ? fround(fround(value - min) / span)
+            : ratioOfDifferences(value, min, firstMean, min);
         return (1.0 + ratio * (weights[0]! / 2.0 - 1.0)) / cw;
       }
       return 0; // should never happen
@@ -333,7 +341,10 @@ export abstract class TDigestBase {
       const span = isFloat ? fround(max - lastMean) : max - lastMean;
       if (span > 0) {
         if (value === max) return 1.0 - 0.5 / cw;
-        const ratio = ratioOfDifferences(max, value, max, lastMean);
+        const ratio =
+          isFloat && Number.isFinite(span)
+            ? fround(fround(max - value) / span)
+            : ratioOfDifferences(max, value, max, lastMean);
         return 1.0 - (1.0 + ratio * (weights[num - 1]! / 2.0 - 1.0)) / cw;
       }
       return 1; // should never happen
@@ -358,11 +369,10 @@ export abstract class TDigestBase {
     const um = means[upper]!;
     const span = isFloat ? fround(um - lm) : um - lm;
     if (span > 0) {
-      const scaled = weightDelta * (value - lm);
-      const doubleSpan = um - lm;
+      const scaled = weightDelta * (isFloat ? fround(value - lm) : value - lm);
       const delta =
-        Number.isFinite(scaled) && Number.isFinite(doubleSpan)
-          ? scaled / doubleSpan
+        Number.isFinite(scaled) && Number.isFinite(span)
+          ? scaled / span
           : weightDelta * ratioOfDifferences(value, lm, um, lm);
       return (weightBelow + delta) / cw;
     }
@@ -373,14 +383,20 @@ export abstract class TDigestBase {
    * Returns an approximation to the value at the given normalized rank.
    * Compresses buffered values as a side effect.
    * @param rank - normalized rank in [0, 1]
+   * @param options - optionally select Apache C++ 5.2 interpolation
    * @throws Error if the digest is empty
    * @throws RangeError if rank is not in [0, 1]
    */
-  getQuantile(rank: number): number {
+  getQuantile(rank: number, options?: TDigestQuantileOptions): number {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
     if (!(rank >= 0 && rank <= 1)) {
       throw new RangeError('Normalized rank cannot be less than 0 or greater than 1');
     }
+    const interpolation = options?.interpolation ?? 'current';
+    if (interpolation !== 'current' && interpolation !== 'apache-5.2') {
+      throw new RangeError('Unsupported quantile interpolation');
+    }
+    const apache52 = interpolation === 'apache-5.2';
     this.compress(); // side effect
     const isFloat = this.isFloat;
     const means = this.means;
@@ -403,6 +419,11 @@ export abstract class TDigestBase {
     }
     const lastWeight = weights[num - 1]!;
     if (lastWeight > 1 && cw - weight <= lastWeight / 2.0) {
+      if (apache52) {
+        const span = isFloat ? fround(max - means[num - 1]!) : max - means[num - 1]!;
+        const r = max + ((cw - weight - 1.0) / (lastWeight / 2.0 - 1.0)) * span;
+        return isFloat ? fround(r) : r;
+      }
       // a last centroid of weight 2 makes the denominator zero; only the rank that returns
       // the stored maximum reaches this branch then
       if (lastWeight === 2) return max;
@@ -432,14 +453,18 @@ export abstract class TDigestBase {
         const w1 = weight - weightSoFar - leftWeight;
         const w2 = weightSoFar + dw - weight - rightWeight;
         // weight each centroid by the distance to the other one
-        const r = weightedAverage(means[i]!, w2, means[i + 1]!, w1);
+        const r = apache52
+          ? (means[i]! * w1 + means[i + 1]! * w2) / (w1 + w2)
+          : weightedAverage(means[i]!, w2, means[i + 1]!, w1);
         return isFloat ? fround(r) : r;
       }
       weightSoFar += dw;
     }
     const w1 = weight - cw - weights[num - 1]! / 2.0;
     const w2 = weights[num - 1]! / 2.0 - w1;
-    const r = weightedAverage(means[num - 1]!, w1, max, w2);
+    const r = apache52
+      ? (weights[num - 1]! * w1 + max * w2) / (w1 + w2)
+      : weightedAverage(means[num - 1]!, w1, max, w2);
     return isFloat ? fround(r) : r;
   }
 
@@ -849,9 +874,11 @@ function checkSplitPoints(values: readonly number[]): void {
 
 function weightedAverage(x1: number, w1: number, x2: number, w2: number): number {
   const total = w1 + w2;
-  const average = x1 * (w1 / total) + x2 * (w2 / total);
+  // Match the C++ evaluation order for ordinary values, with scaling for overflow.
+  const average = (x1 * w1 + x2 * w2) / total;
   if (Number.isFinite(average)) return average;
-  return x1 + (x2 - x1) * (w2 / total);
+  const scaled = x1 * (w1 / total) + x2 * (w2 / total);
+  return Number.isFinite(scaled) ? scaled : x1 + (x2 - x1) * (w2 / total);
 }
 
 function ratioOfDifferences(a: number, b: number, c: number, d: number): number {

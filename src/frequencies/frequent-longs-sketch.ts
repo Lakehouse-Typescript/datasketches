@@ -6,6 +6,7 @@
  */
 
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
+import { checkedWeightSum } from '../common/weight';
 import { FrequentItemsErrorType, type FrequentItemsRow } from './frequent-items-sketch';
 import { parseIntToken, ReversePurgeLongHashMap } from './reverse-purge-long-hash-map';
 
@@ -149,7 +150,7 @@ export class FrequentLongsSketch {
   }
 
   private updateWords(hi: number, lo: number, count: number): void {
-    this.streamWeight += count;
+    this.streamWeight = checkedWeightSum(this.streamWeight, count, true);
     const map = this.hashMap;
     map.adjustOrPutValue(hi, lo, count);
     if (map.getNumActive() > this.curMapCap) {
@@ -171,7 +172,7 @@ export class FrequentLongsSketch {
    */
   merge(other: FrequentLongsSketch): void {
     if (other.isEmpty()) return;
-    const streamWt = this.streamWeight + other.streamWeight;
+    const streamWt = checkedWeightSum(this.streamWeight, other.streamWeight, true);
     const otherOffset = other.offset;
     const m = other.hashMap;
     const indices = m.iterationIndices();

@@ -12,6 +12,7 @@ import { ByteReader, SketchFormatError } from '../common/byte-io';
 import type { SketchInput } from '../common/hash';
 import { computeSeedHash, murmurHash3Word64, murmurHash3Words } from '../common/murmur3';
 import { DEFAULT_SEED, normalizeSeed, type Seed } from '../common/seed';
+import { checkedWeightSum } from '../common/weight';
 import { formatDouble } from '../common/format';
 import { xxHash64Word64, xxHash64Word64Finish, xxHash64Word64Key, xxHash64Words } from '../common/xxhash64';
 import { javaRowSeeds, libstdcppRowSeeds } from './legacy-row-seeds';
@@ -90,8 +91,17 @@ function putInt64(w: Int32Array, i: number, v: number): void {
 /** Reads the int64 at `w[i]` (low word), `w[i + 1]` (high word) as a safe integer. */
 function getInt64(w: Int32Array, i: number): number {
   const hi = w[i + 1]!;
-  if (hi > 0x1fffff || hi < -0x200000) throw new SketchFormatError('counter value is not a safe integer');
+  if (hi > 0x1fffff || hi < -0x200000 || (hi === -0x200000 && w[i] === 0)) {
+    throw new SketchFormatError('counter value is not a safe integer');
+  }
   return hi * TWO_POW_32 + (w[i]! >>> 0);
+}
+
+function checkCounter(value: number, totalWeight: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) > totalWeight) {
+    throw new SketchFormatError('counter value exceeds the total weight');
+  }
+  return value;
 }
 
 /**
@@ -322,10 +332,11 @@ export class CountMinSketch {
       );
     }
     if (!this.computeLocations(item)) return;
-    this.totalWeight += weight >= 0 ? weight : -weight;
+    const totalWeight = checkedWeightSum(this.totalWeight, Math.abs(weight), this.weightType === 'int64');
     const c = this.counters ?? this.allocateCounters();
     const loc = this.locations;
     for (let i = 0; i < loc.length; i++) c[loc[i]!]! += weight;
+    this.totalWeight = totalWeight;
   }
 
   /**
@@ -515,12 +526,13 @@ export class CountMinSketch {
         `Cannot merge sketches with different weight types: ${this.weightType}, ${other.weightType}`,
       );
     }
+    const totalWeight = checkedWeightSum(this.totalWeight, other.totalWeight, this.weightType === 'int64');
     const b = other.counters;
     if (b !== null) {
       const a = this.counters ?? this.allocateCounters();
       for (let i = 0; i < a.length; i++) a[i]! += b[i]!;
     }
-    this.totalWeight += other.totalWeight;
+    this.totalWeight = totalWeight;
   }
 
   /** Iterates the counters in row-major order (row 0 bucket 0, row 0 bucket 1, ...). */
@@ -654,14 +666,14 @@ export class CountMinSketch {
         LITTLE_ENDIAN && start % 8 === 0
           ? new Float64Array(bytes.buffer, start, 1 + n)
           : LITTLE_ENDIAN
-            ? new Float64Array(bytes.slice(r.position, r.position + 8 * (1 + n)).buffer)
+            ? new Float64Array(Uint8Array.from(bytes.subarray(r.position, r.position + 8 * (1 + n))).buffer)
             : null;
-      if (f !== null) {
-        sketch.totalWeight = f[0]!;
-        c.set(f.subarray(1));
-      } else {
-        sketch.totalWeight = r.f64();
-        for (let i = 0; i < n; i++) c[i] = r.f64();
+      sketch.totalWeight = f !== null ? f[0]! : r.f64();
+      if (!(sketch.totalWeight > 0) || !Number.isFinite(sketch.totalWeight)) {
+        throw new SketchFormatError('total weight must be positive and finite');
+      }
+      for (let i = 0; i < n; i++) {
+        c[i] = checkCounter(f !== null ? f[i + 1]! : r.f64(), sketch.totalWeight);
       }
       return sketch;
     }
@@ -669,24 +681,26 @@ export class CountMinSketch {
       const w =
         start % 4 === 0
           ? new Int32Array(bytes.buffer, start, 2 * (1 + n))
-          : new Int32Array(bytes.slice(r.position, r.position + 8 * (1 + n)).buffer);
+          : new Int32Array(Uint8Array.from(bytes.subarray(r.position, r.position + 8 * (1 + n))).buffer);
       sketch.totalWeight = getInt64(w, 0);
+      if (!(sketch.totalWeight > 0)) throw new SketchFormatError('total weight must be positive');
       for (let i = 0; i < n; i++) {
         const lo = w[2 * i + 2]!;
         const hi = w[2 * i + 3]!;
         // int32 values (hi is the sign extension of lo) need no conversion
-        c[i] = hi === lo >> 31 ? lo : getInt64(w, 2 * i + 2);
+        c[i] = checkCounter(hi === lo >> 31 ? lo : getInt64(w, 2 * i + 2), sketch.totalWeight);
       }
     } else {
       const read = (): number => {
         const lo = r.u32();
         const hi = r.i32();
-        if (hi > 0x1fffff || hi < -0x200000)
+        if (hi > 0x1fffff || hi < -0x200000 || (hi === -0x200000 && lo === 0))
           throw new SketchFormatError('counter value is not a safe integer');
         return hi * TWO_POW_32 + lo;
       };
       sketch.totalWeight = read();
-      for (let i = 0; i < n; i++) c[i] = read();
+      if (!(sketch.totalWeight > 0)) throw new SketchFormatError('total weight must be positive');
+      for (let i = 0; i < n; i++) c[i] = checkCounter(read(), sketch.totalWeight);
     }
     return sketch;
   }

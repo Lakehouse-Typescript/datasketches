@@ -292,6 +292,7 @@ describe('ReservoirLongsSketch', () => {
 
   it('reset and toString', () => {
     const sk = basicLongs(100, 10);
+    expect(sk.getResizeFactor()).toBe(ResizeFactor.X8);
     expect(sk.toString()).toContain('### ReservoirLongsSketch SUMMARY:');
     expect(sk.toString()).toContain('   Resize factor: X8\n');
     sk.reset();
@@ -326,6 +327,38 @@ describe('ReservoirItemsSketch', () => {
     const bytes = sk.serialize(strings);
     expect(bytes.length).toBe(8);
     expect(ReservoirItemsSketch.deserialize(bytes, { serde: strings }).getNumSamples()).toBe(0);
+  });
+
+  it('validates sample construction, positions, reset, and deserializer output', () => {
+    expect(() => ReservoirItemsSketch.fromSamples([1, 2, 3], 3, 2)).toThrow(
+      /max size less than array length/,
+    );
+    expect(() => ReservoirItemsSketch.fromSamples([1], 2, 4)).toThrow(/too few samples/);
+
+    const sketch = new ReservoirItemsSketch<number>({ k: 4, random: new Xoshiro128Random(1) });
+    expect(sketch.isEmpty()).toBe(true);
+    expect(() => sketch.getValueAtPosition(0)).toThrow(RangeError);
+    sketch.update(10);
+    sketch.update(20);
+    expect(sketch.isEmpty()).toBe(false);
+    expect(sketch.getValueAtPosition(1)).toBe(20);
+    expect(() => sketch.getValueAtPosition(1.5)).toThrow(RangeError);
+    expect(() => sketch.getValueAtPosition(2)).toThrow(RangeError);
+    expect(() => sketch.insertValueAtPosition(30, 2)).toThrow(RangeError);
+
+    sketch.reset();
+    expect(sketch.isEmpty()).toBe(true);
+    expect(sketch.getSamples()).toEqual([]);
+
+    const wrongSerde = {
+      serialize: () => undefined,
+      deserialize: () => [],
+      sizeOfItem: () => 8,
+    };
+    const image = basicItems(1, 4).serialize(longs);
+    expect(() => ReservoirItemsSketch.deserialize(image, { serde: wrongSerde })).toThrow(
+      'SerDe returned an unexpected number of items',
+    );
   });
 
   it('under-full reservoir', () => {
@@ -648,6 +681,16 @@ describe('ReservoirItemsUnion', () => {
       x[pos] = v;
       expect(() => ReservoirItemsUnion.deserialize(x, { serde: longs })).toThrow(SketchFormatError);
     }
+
+    const badEncodedMaxK = e.slice();
+    badEncodedMaxK[1] = 1;
+    putU16(badEncodedMaxK, 4, 0xffff);
+    expect(() => ReservoirItemsUnion.deserialize(badEncodedMaxK, { serde: longs })).toThrow(
+      SketchFormatError,
+    );
+    const tooSmallMaxK = e.slice();
+    putU32(tooSmallMaxK, 4, 1);
+    expect(() => ReservoirItemsUnion.deserialize(tooSmallMaxK, { serde: longs })).toThrow(SketchFormatError);
   });
 
   it('downsampled update, new gadget, weighted merge', () => {
@@ -662,6 +705,11 @@ describe('ReservoirItemsUnion', () => {
     v.update(basicItems(128, 128));
     expect(v.getResult()!.getK()).toBe(1024);
     expect(v.toString()).toContain('### ReservoirItemsUnion SUMMARY:');
+
+    v.reset();
+    expect(v.getResult()!.getN()).toBe(0);
+    expect(v.getResult()!.getNumSamples()).toBe(0);
+    expect(v.isEmpty()).toBe(true);
   });
 
   it('polymorphic items with a matching serde', () => {
