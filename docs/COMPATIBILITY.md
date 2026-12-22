@@ -24,8 +24,13 @@ Verification happens at three levels:
    reference behavior, with numerical differences documented below.
 3. **TypeScript to reference** (`compat/**`, run by `npm run test:compat`). Current C++ fixtures
    check exact bytes and query results. Python 5.2 checks that TypeScript images read and round-trip;
-   its t-Digest merge and quantile arithmetic are version-specific, and float rank, CDF and PMF
-   results use a 1e-6 tolerance.
+   its t-Digest merge and quantile arithmetic are version-specific. The `apache-5.2` interpolation
+   option reproduces Python 5.2 quantiles, and float queries use a 1e-6 tolerance.
+
+`getQuantile(rank)` follows current C++ interpolation. Use
+`getQuantile(rank, { interpolation: 'apache-5.2' })` to reproduce values from the 5.2 bindings.
+The current interpolation keeps estimates within the observed range, while 5.2 values can extend
+beyond it.
 
 Deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom filter, and every sketch in
 exact mode) must also serialize to **byte-identical** output when built from the same input as
@@ -86,6 +91,7 @@ disagree, it follows C++ unless noted.
 | Frequent items   | C++ hashes items with `std::hash`, Java with `hashCode`; map order (and so byte order) follows the hash.                                                                                                                                                                                            | Default hashers reproduce libstdc++ `std::hash` (bytes identical to C++/Python on Linux); `FrequentLongsSketch` follows Java. |
 | Theta            | Current C++ allows lgK down to 4, writes seed hash 0 for empty images and flags single-item images with 0x20; older writers differ.                                                                                                                                                                 | Follows current C++; reads all variants.                                                                                      |
 | Array of doubles | Java never sets the ordered flag on images with at most one entry; C++ does.                                                                                                                                                                                                                        | Follows C++ (one bit differs from Java).                                                                                      |
+| EBPPS            | The scaling parameter is an inverse weight and can exceed 1 for fractional inputs. Java and C++ readers currently limit it to 1.                                                                                                                                                                    | Reads positive finite scaling parameters. For exchange with those readers, scale weights so the maximum is at least 1.        |
 
 This library is also stricter than the references when reading: an image whose fields
 contradict each other (for example a CPC coupon count that disagrees with the decoded data, HLL
@@ -125,3 +131,7 @@ hashes the canonical double.
 Stream lengths and weights are JavaScript numbers, exact up to 2^53 (about 9 × 10^15). Serialized
 sketches whose counts exceed that are rejected with a `SketchFormatError` instead of being read
 with lost precision.
+
+Weighted updates and merges check that integer totals remain safe integers and floating-point totals
+remain finite. An overflowing operation throws `RangeError` before changing the sketch. EBPPS also
+requires its inverse-weight scaling parameter to be finite.
