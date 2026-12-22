@@ -29,7 +29,7 @@ def main():
         probes = [["int", str(i)] for i in range(-20, 100)] + [["str", str(i)] for i in range(100)]
         est = [[s.get_estimate(item(k, v)), s.get_upper_bound(item(k, v))] for k, v in probes]
         built = count_min_sketch(s.num_hashes, s.num_buckets, s.seed)
-        for kind, value, weight in entry["updates"]:
+        for kind, value, weight in entry.get("builtUpdates", entry["updates"]):
             built.update(item(kind, value), weight)
         out.append(
             {

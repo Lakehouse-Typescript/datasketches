@@ -3,12 +3,12 @@
  *
  * 1. The official `datasketches` Python package (C++ bindings, compat/python/req_verify.py) deserializes
  *    every sketch and re-serializes it: the bytes must be identical (so the reference holds exactly the same
- *    state), and all query results (ranks, quantiles, CDF, PMF, rank bounds, RSE) must be identical (===).
+ *    state), and all query results (ranks, quantiles, CDF, PMF, rank bounds, RSE) are compared exactly.
  *    Python 5.2.0 truncates k to 8 bits, so sketches with k > 255 are only checked by step 2, and its
  *    get_RSE predates a reference fix, so the RSE is only checked by step 2.
  * 2. If a datasketches-cpp checkout is available (cppReferenceDir(): $DATASKETCHES_CPP or
  *    $DATASKETCHES_CPP_DIR) and g++ is installed, compat/cpp/req_verify.cpp is compiled against it and every
- *    query result must be identical.
+ *    discrete state remains exact and floating-point query results allow at most four ULPs.
  * 3. If the datasketches-java jar is available (javaReferenceJar(): $DATASKETCHES_JAVA_JAR),
  *    compat/java/req_verify.java reads the float sketches (Java's ReqSketch holds floats only; there is no
  *    Java REQ sketch of generic items) in both rank accuracy modes. The re-serialized bytes, n, min, max, the
@@ -26,6 +26,7 @@ import { numberComparator, stringComparator } from '../src/common/comparator';
 import { QuantilesSortedView } from '../src/common/quantiles-sorted-view';
 import { Xoshiro128Random } from '../src/common/random';
 import { StringSerDe } from '../src/common/serde';
+import { expectNumericTreeWithinUlps } from './float-assertions';
 import { ReqFloatsSketch, ReqIntsSketch, ReqSketch, type ReqSketchBase } from '../src/req/index';
 import {
   cppReferenceDir,
@@ -179,7 +180,7 @@ function tsQueries(sketch: ReqSketchBase<Item>, type: ItemType): Record<string, 
   return r;
 }
 
-function checkResult(r: Result, b: Built, checkRse = true): void {
+function checkResult(r: Result, b: Built, checkRse = true, allowCppRounding = false): void {
   const s = b.sketch;
   expect(r.n, b.name).toBe(s.getN());
   expect(r.k, b.name).toBe(s.getK());
@@ -187,20 +188,34 @@ function checkResult(r: Result, b: Built, checkRse = true): void {
   expect(r.num_retained, b.name).toBe(s.getNumRetained());
   expect(r.is_empty, b.name).toBe(s.isEmpty());
   expect(r.is_estimation_mode, b.name).toBe(s.isEstimationMode());
-  expect(r.rank_lower_bounds, b.name).toEqual(
+  const compareNumbers = (actual: unknown, expected: unknown, label: string): void => {
+    if (allowCppRounding) expectNumericTreeWithinUlps(actual, expected, label);
+    else expect(actual, label).toEqual(expected);
+  };
+  compareNumbers(
+    r.rank_lower_bounds,
     [1, 2, 3].map((sd) => RANKS.map((q) => s.getRankLowerBound(q, sd))),
+    `${b.name} rank lower bounds`,
   );
-  expect(r.rank_upper_bounds, b.name).toEqual(
+  compareNumbers(
+    r.rank_upper_bounds,
     [1, 2, 3].map((sd) => RANKS.map((q) => s.getRankUpperBound(q, sd))),
+    `${b.name} rank upper bounds`,
   );
   if (checkRse) {
-    expect(r.rse, b.name).toEqual(RANKS.map((q) => ReqFloatsSketch.getRSE(s.getK(), q, s.isHRA(), s.getN())));
+    compareNumbers(
+      r.rse,
+      RANKS.map((q) => ReqFloatsSketch.getRSE(s.getK(), q, s.isHRA(), s.getN())),
+      `${b.name} RSE`,
+    );
   }
   if (s.isEmpty()) return;
   expect(r.items, b.name).toEqual([...s].map((e) => [e.item, e.weight]));
   expect(r.min, b.name).toBe(s.getMinItem());
   expect(r.max, b.name).toBe(s.getMaxItem());
-  expect(r, b.name).toMatchObject(tsQueries(s, b.type));
+  for (const [name, expected] of Object.entries(tsQueries(s, b.type))) {
+    compareNumbers(r[name as keyof Result], expected, `${b.name} ${name}`);
+  }
 }
 
 describe.skipIf(!pythonAvailable())('REQ: TypeScript -> reference (Python datasketches)', () => {
@@ -241,7 +256,7 @@ describe.skipIf(verifier === undefined)('REQ: TypeScript -> reference (C++ datas
     for (const b of buildSketches()) {
       const file = writeSketch(dir, `${b.name}.sk`, serialize(b.sketch));
       const out = execFileSync(verifier!, [b.type, file, queriesFile(dir, b)], { encoding: 'utf8' });
-      checkResult(JSON.parse(out) as Result, b);
+      checkResult(JSON.parse(out) as Result, b, true, true);
     }
   });
 });

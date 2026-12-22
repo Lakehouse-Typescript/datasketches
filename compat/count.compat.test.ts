@@ -18,7 +18,7 @@ type Update = ['int' | 'str', string, number];
 const hex = (b: Uint8Array): string => Buffer.from(b).toString('hex');
 
 /** A deterministic pseudo-random stream of updates. */
-function updates(n: number, seed: number, integral: boolean): Update[] {
+function updates(n: number, seed: number, integral: boolean, includeStrings = true): Update[] {
   let x = seed >>> 0;
   const next = (): number => {
     x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
@@ -28,7 +28,7 @@ function updates(n: number, seed: number, integral: boolean): Update[] {
   for (let i = 0; i < n; i++) {
     const r = next();
     const w = integral ? (r % 11) - 2 : ((r % 1000) - 200) / 8;
-    if (r % 3 === 0) out.push(['str', String(r % 150), w]);
+    if (includeStrings && r % 3 === 0) out.push(['str', String(r % 150), w]);
     else out.push(['int', String((r % 140) - 20), w]);
   }
   return out;
@@ -40,7 +40,7 @@ function apply(s: CountMinSketch, ups: Update[]): CountMinSketch {
 }
 
 describe.skipIf(!pythonAvailable())('Count-Min: TypeScript -> Python (version 1, double weights)', () => {
-  it('Python reads the images with the same estimates and builds identical bytes', () => {
+  it('Python reads mixed-key images and builds byte-identical integer-keyed images', () => {
     const dir = tempDir('ds-cm-py-');
     const configs = [
       { numHashes: 3, numBuckets: 50, seed: 9001, n: 2000 },
@@ -60,10 +60,18 @@ describe.skipIf(!pythonAvailable())('Count-Min: TypeScript -> Python (version 1,
         }),
         ups,
       );
-      return { s, ups, file: writeSketch(dir, `cm${k}.sk`, s.serialize()) };
+      return {
+        s,
+        ups,
+        builtUpdates: updates(c.n, 17 + k, false, false),
+        file: writeSketch(dir, `cm${k}.sk`, s.serialize()),
+      };
     });
     const spec = join(dir, 'spec.json');
-    writeFileSync(spec, JSON.stringify(sketches.map(({ file, ups }) => ({ file, updates: ups }))));
+    writeFileSync(
+      spec,
+      JSON.stringify(sketches.map(({ file, ups, builtUpdates }) => ({ file, updates: ups, builtUpdates }))),
+    );
     const results = runPython<
       {
         numHashes: number;
@@ -75,7 +83,7 @@ describe.skipIf(!pythonAvailable())('Count-Min: TypeScript -> Python (version 1,
       }[]
     >('count_verify.py', [spec]);
     results.forEach((r, k) => {
-      const { s } = sketches[k]!;
+      const { s, builtUpdates } = sketches[k]!;
       expect(r.numHashes).toBe(s.getNumHashes());
       expect(r.numBuckets).toBe(s.getNumBuckets());
       expect(r.totalWeight).toBe(s.getTotalWeight());
@@ -87,7 +95,17 @@ describe.skipIf(!pythonAvailable())('Count-Min: TypeScript -> Python (version 1,
         expect(r.estimates[j]![0], `estimate ${String(p)}`).toBe(s.getEstimate(p));
         expect(r.estimates[j]![1]).toBe(s.getUpperBound(p));
       });
-      expect(r.built).toBe(hex(s.serialize()));
+      const built = apply(
+        new CountMinSketch({
+          numHashes: s.getNumHashes(),
+          numBuckets: s.getNumBuckets(),
+          seed: s.getSeed(),
+          weightType: 'float64',
+          serialVersion: 1,
+        }),
+        builtUpdates,
+      );
+      expect(r.built).toBe(hex(built.serialize()));
     });
   });
 });

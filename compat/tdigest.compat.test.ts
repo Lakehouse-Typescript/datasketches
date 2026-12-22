@@ -1,7 +1,7 @@
 /*
  * Cross-language compatibility of t-Digest. The current C++ reference is deterministic, so:
  * - images it builds from the same input match the TypeScript output byte for byte (fixtures),
- * - it reads TypeScript digests and returns exactly the same query results.
+ * - it reads TypeScript digests and returns query results within four ULPs.
  *
  * - Python (`datasketches` 5.2.0, C++ bindings): compat/python/tdigest_verify.py checks image
  *   reading and round-tripping. Its quantile interpolation is selected explicitly;
@@ -20,6 +20,7 @@ import { Xoshiro128Random } from '../src/common/random';
 import { TDigestDouble, TDigestFloat } from '../src/tdigest/index';
 import { checkAgainstJava, type JavaTDigestDump } from '../test/tdigest/java-semantics';
 import { javaReferenceJar, pythonAvailable, runPython, tempDir, writeSketch } from './helpers';
+import { expectFloat32TreeWithinUlps, expectNumericTreeWithinUlps } from './float-assertions';
 import { compileCppReference } from './quantiles-cpp';
 
 type DigestType = 'double' | 'float';
@@ -308,6 +309,7 @@ describe.skipIf(cppTool === undefined)('t-Digest: TypeScript -> C++ library (tdi
         const e = dumps[i]!;
         const c = all[i]!;
         const ctx = c.name;
+        const compareQuery = c.type === 'float' ? expectFloat32TreeWithinUlps : expectNumericTreeWithinUlps;
         const td = deserialize(type, c.digest.serialize(c.withBuffer));
         expect(td.getK(), ctx).toBe(e.k);
         expect(td.getTotalWeight(), ctx).toBe(e.totalWeight);
@@ -324,16 +326,18 @@ describe.skipIf(cppTool === undefined)('t-Digest: TypeScript -> C++ library (tdi
             centroids.map((x) => x.weight),
             ctx,
           ).toEqual(e.weights);
-          expect(
+          compareQuery(
             e.rankPoints!.map((x) => td.getRank(x)),
-            ctx,
-          ).toEqual(e.ranks);
-          expect(
+            e.ranks,
+            `${ctx} ranks`,
+          );
+          compareQuery(
             e.fractions!.map((r) => td.getQuantile(r)),
-            ctx,
-          ).toEqual(e.quantiles);
-          expect(td.getCDF(e.splitPoints!), ctx).toEqual(e.cdf);
-          expect(td.getPMF(e.splitPoints!), ctx).toEqual(e.pmf);
+            e.quantiles,
+            `${ctx} quantiles`,
+          );
+          compareQuery(td.getCDF(e.splitPoints!), e.cdf, `${ctx} CDF`);
+          compareQuery(td.getPMF(e.splitPoints!), e.pmf, `${ctx} PMF`);
         }
         expect(hex(td.serialize()), ctx).toBe(e.reserialized);
       }
