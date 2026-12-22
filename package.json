@@ -214,7 +214,7 @@
   ],
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "npm run build && tsc --noEmit -p tsconfig.json",
     "test": "npm run build && vitest run",
     "test:watch": "vitest",
     "test:compat": "vitest run -c vitest.compat.config.ts",
