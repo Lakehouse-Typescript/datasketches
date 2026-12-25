@@ -6,7 +6,7 @@ TypeScript implementations of Apache DataSketches algorithms for distinct
 counts, quantiles, frequent items, membership, and sampling. Serialized sketches
 can be exchanged with Java, C++, and Python implementations.
 
-[Quick start](#quick-start) · [Guides](docs/index.md) · [Development](#development) · [License](LICENSE)
+[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guides](docs/index.md) · [Development](#development) · [License](LICENSE)
 
 ## Quick start
 

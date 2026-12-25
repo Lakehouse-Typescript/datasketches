@@ -32,6 +32,6 @@ C++ generators in `compat/cpp/` document their build command at the top of the f
 
 ## Releasing
 
-1. Update `CHANGELOG.md` and the version in `package.json`.
+1. Update the version in `package.json`.
 2. `npm run check && npm run test:compat`
 3. `npm publish`
