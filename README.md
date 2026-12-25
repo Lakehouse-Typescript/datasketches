@@ -51,6 +51,27 @@ console.log(result.getN(), result.getK()); // 200 16
 slots, so this union keeps an effective capacity of 16. Size downstream
 buffers from `getResult().getK()` after adding the inputs.
 
+## Count distinct IDs and estimate the median
+
+Feed the same observations into both sketches. HLL bounds describe the
+distinct count at two standard deviations. KLL reports a normalized rank
+error for a single quantile. A rank error of 0.01 around the median means
+the estimated value targets ranks 0.49 through 0.51 in the sorted input.
+
+```js
+import { HllSketch, KllDoublesSketch } from 'datasketches';
+
+const distinct = new HllSketch({ lgConfigK: 12 });
+const values = new KllDoublesSketch({ k: 200 });
+for (let i = 0; i < 10000; i++) {
+  const id = i % 1000;
+  distinct.update(id);
+  values.update(id);
+}
+console.log(distinct.getLowerBound(2), distinct.getEstimate(), distinct.getUpperBound(2));
+console.log(values.getQuantile(0.5), values.getNormalizedRankError(false));
+```
+
 ## Development
 
 ```sh
