@@ -32,6 +32,25 @@ frequent items, filters, sampling, and serialization. See the
 [compatibility notes](docs/COMPATIBILITY.md) for cross-language fixtures and
 runtime details.
 
+## Combine reservoirs of different sizes
+
+```js
+import { ReservoirItemsSketch, ReservoirItemsUnion } from "datasketches/sampling";
+
+const union = new ReservoirItemsUnion({ maxK: 32 });
+for (const k of [16, 64]) {
+  const sample = new ReservoirItemsSketch({ k });
+  for (let i = 0; i < 100; i++) sample.update(k + ":" + i);
+  union.update(sample);
+}
+const result = union.getResult();
+console.log(result.getN(), result.getK()); // 200 16
+```
+
+`maxK` is a ceiling. The first stream already sampled 100 items into 16
+slots, so this union keeps an effective capacity of 16. Size downstream
+buffers from `getResult().getK()` after adding the inputs.
+
 ## Development
 
 ```sh
