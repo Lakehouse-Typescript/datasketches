@@ -35,12 +35,12 @@ runtime details.
 ## Combine reservoirs of different sizes
 
 ```js
-import { ReservoirItemsSketch, ReservoirItemsUnion } from "datasketches/sampling";
+import { ReservoirItemsSketch, ReservoirItemsUnion } from 'datasketches/sampling';
 
 const union = new ReservoirItemsUnion({ maxK: 32 });
 for (const k of [16, 64]) {
   const sample = new ReservoirItemsSketch({ k });
-  for (let i = 0; i < 100; i++) sample.update(k + ":" + i);
+  for (let i = 0; i < 100; i++) sample.update(k + ':' + i);
   union.update(sample);
 }
 const result = union.getResult();
