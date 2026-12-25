@@ -1,5 +1,7 @@
 # datasketches
 
+Node.js 18+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+
 TypeScript implementations of Apache DataSketches algorithms for distinct
 counts, quantiles, frequent items, membership, and sampling. Serialized sketches
 can be exchanged with Java, C++, and Python implementations.
@@ -14,7 +16,10 @@ npm install datasketches
 
 Create an HLL sketch and estimate the number of distinct IDs:
 
-```ts
+Save this as `example.mjs` and run `node example.mjs`.
+The estimate should be close to one million.
+
+```js
 import { HllSketch } from 'datasketches';
 
 const sketch = new HllSketch({ lgConfigK: 12 });
@@ -40,3 +45,6 @@ See [contribution guidance](CONTRIBUTING.md) and
 ## License
 
 Apache-2.0. See [NOTICE](NOTICE) for attribution.
+
+[lh-pkg]: https://www.npmjs.com/package/datasketches
+[lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs

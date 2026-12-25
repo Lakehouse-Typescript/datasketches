@@ -1,7 +1,7 @@
 {
   "name": "datasketches",
   "version": "0.1.0",
-  "description": "A TypeScript port of Apache DataSketches: stochastic streaming algorithms (Theta, Tuple, HLL, CPC, KLL, Quantiles, REQ, t-Digest, Frequent Items, Count-Min, Bloom filter, VarOpt, EBPPS, Density) binary-compatible with the Java, C++ and Python libraries.",
+  "description": "Estimate distinct counts, quantiles, and frequent items with Apache DataSketches in TypeScript.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/datasketches.git"
@@ -213,6 +213,7 @@
     "sampling"
   ],
   "scripts": {
+    "prepack": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "npm run build && tsc --noEmit -p tsconfig.json",
     "test": "npm run build && vitest run",
