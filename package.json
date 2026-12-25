@@ -1,6 +1,6 @@
 {
   "name": "datasketches",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Estimate distinct counts, quantiles, and frequent items with Apache DataSketches in TypeScript.",
   "repository": {
     "type": "git",
