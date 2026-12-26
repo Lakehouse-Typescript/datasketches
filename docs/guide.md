@@ -347,7 +347,7 @@ Hashing uses an allocation-free MurmurHash3 written in 32-bit integer arithmetic
 the image, so a corrupted sketch is rejected rather than producing wrong answers later; that takes
 about 20 µs for an lgK=12 HLL sketch and 35 µs for a 57 KB Theta sketch.
 
-## Limits
+## Numeric precision
 
 - Stream lengths and weights are JavaScript numbers, exact up to 2^53. Serialized sketches with
   larger counts are rejected rather than read with lost precision.
