@@ -91,6 +91,8 @@ export abstract class TDigestBase {
   /** @internal */ protected buffer: Float64Array | Float32Array;
   /** @internal */ protected numBuffered = 0;
   /** @internal true for single precision (C++ tdigest<float>) */ protected readonly isFloat: boolean;
+  private queryCount = 0;
+  private midpoints: Float64Array | null = null;
 
   /** @internal */
   protected constructor(k: number, isFloat: boolean) {
@@ -227,6 +229,7 @@ export abstract class TDigestBase {
    * `merge(buffer, weight)`). The scratch must have room for the centroids of this digest.
    */
   private mergeBuffered(count: number, weight: number): void {
+    this.queryCount = 0;
     const isFloat = this.isFloat;
     let len = count;
     for (let i = 0; i < this.numCentroids; i++, len++) {
@@ -295,6 +298,34 @@ export abstract class TDigestBase {
     this.numBuffered = 0;
   }
 
+  // Each centroid's midpoint is the weight before it plus half its own weight.
+  // Delay allocation for short percentile reports. Float quantile scans pay
+  // for a uint32 reduction at each step, so indexing pays off much sooner.
+  private getMidpoints(): Float64Array | null {
+    const threshold = this.isFloat ? 2 : 8;
+    if (this.queryCount >= threshold) return this.midpoints;
+    if (++this.queryCount < threshold) return null;
+
+    const weights = this.weights;
+    const num = this.numCentroids;
+    // Reuse storage after compression. Only the first num entries are valid.
+    const midpoints = this.midpoints && this.midpoints.length >= num ? this.midpoints : new Float64Array(num);
+    let total = 0;
+    for (let i = 0; i < num; i++) {
+      const w = weights[i]!;
+      midpoints[i] = total + w / 2;
+      total += w;
+      // Preserve the original evaluation order if half-integers can round
+      // or the float digest's uint32 addition of adjacent weights can wrap.
+      if (total > 2 ** 52 || (this.isFloat && i > 0 && weights[i - 1]! + w >= TWO32)) {
+        this.midpoints = null;
+        return null;
+      }
+    }
+    this.midpoints = midpoints;
+    return midpoints;
+  }
+
   /**
    * Returns an approximation to the normalized rank (in [0, 1]) of the given value.
    * Compresses buffered values as a side effect.
@@ -353,18 +384,26 @@ export abstract class TDigestBase {
     // lower = first centroid with mean >= value, upper = first centroid with mean > value
     let lower = lowerBound(means, 0, num, value);
     if (lower === num) throw new Error('lower == end in get_rank()');
-    let upper = upperBound(means, lower, num, value);
+    let upper = means[lower] === value ? upperBound(means, lower + 1, num, value) : lower;
     if (upper === 0) throw new Error('upper == begin in get_rank()');
     if (value < means[lower]!) --lower;
     if (upper === num || !(means[upper - 1]! < value)) --upper;
-    let weightBelow = 0;
-    let i = 0;
-    while (i < lower) weightBelow += weights[i++]!;
-    weightBelow += weights[lower]! / 2.0;
-    let weightDelta = 0;
-    while (i < upper) weightDelta += weights[i++]!;
-    weightDelta -= weights[lower]! / 2.0;
-    weightDelta += weights[upper]! / 2.0;
+    const midpoints = this.getMidpoints();
+    let weightBelow: number;
+    let weightDelta: number;
+    if (midpoints) {
+      weightBelow = midpoints[lower]!;
+      weightDelta = midpoints[upper]! - weightBelow;
+    } else {
+      weightBelow = 0;
+      let i = 0;
+      while (i < lower) weightBelow += weights[i++]!;
+      weightBelow += weights[lower]! / 2.0;
+      weightDelta = 0;
+      while (i < upper) weightDelta += weights[i++]!;
+      weightDelta -= weights[lower]! / 2.0;
+      weightDelta += weights[upper]! / 2.0;
+    }
     const lm = means[lower]!;
     const um = means[upper]!;
     const span = isFloat ? fround(um - lm) : um - lm;
@@ -432,9 +471,24 @@ export abstract class TDigestBase {
       return isFloat ? fround(r) : r;
     }
 
-    // interpolate between extremes
+    // At an exact midpoint the reference advances to the next interval.
+    const midpoints = this.getMidpoints();
+    let start = 0;
     let weightSoFar = firstWeight / 2.0;
-    for (let i = 0; i < num - 1; i++) {
+    if (midpoints) {
+      start = upperBound(midpoints, 1, num, weight) - 1;
+      weightSoFar = midpoints[start]!;
+    } else if (!isFloat && cw <= 2 ** 52 && weight > cw / 2) {
+      // A short report often asks for p95 and p99. Walk from the nearer
+      // end while all half-weights are exact and addition cannot wrap.
+      start = num - 1;
+      weightSoFar = cw - lastWeight / 2;
+      while (start > 0 && weightSoFar > weight) {
+        weightSoFar -= (weights[start]! + weights[start - 1]!) / 2;
+        --start;
+      }
+    }
+    for (let i = start; i < num - 1; i++) {
       const wi = weights[i]!;
       const wj = weights[i + 1]!;
       const dw = (isFloat ? (wi + wj) % TWO32 : wi + wj) / 2.0;

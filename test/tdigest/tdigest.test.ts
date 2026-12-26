@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SketchFormatError } from '../../src/common/byte-io';
 import { Xoshiro128Random } from '../../src/common/random';
-import { TDigestDouble, TDigestFloat } from '../../src/tdigest/index';
+import { type TDigestBase, TDigestDouble, TDigestFloat } from '../../src/tdigest/index';
 
 const HEADER_SIZE = 8;
 const COUNTS_SIZE = 8;
@@ -126,6 +126,33 @@ describe('t-Digest', () => {
   });
 
   for (const Ctor of [TDigestDouble, TDigestFloat]) {
+    it(`keeps repeated queries aligned after updates and merges (${Ctor.name})`, () => {
+      const td = new Ctor({ k: 50 });
+      for (let i = 0; i < 5000; i++) td.update(i % 13);
+
+      const check = () => {
+        // Each fresh copy answers its first query with a linear scan.
+        const fresh = td.copy();
+        const points = [-1, 0, 1, 2, 3.5, 4, 5, 6, 7, 8, 9.5, 10, 12, 20];
+        const ranks = points.map((x) => fresh.copy().getRank(x));
+        expect(td.getCDF(points)).toEqual([...ranks, 1]);
+        for (const interpolation of ['current', 'apache-5.2'] as const) {
+          for (const r of [0.99, 0.1, 0.5, 0.25, 0.9]) {
+            expect(td.getQuantile(r, { interpolation })).toBe(fresh.copy().getQuantile(r, { interpolation }));
+          }
+        }
+        expect(td.serialize()).toEqual(fresh.serialize());
+      };
+      check();
+      td.update(-10);
+      check();
+      const other = new Ctor({ k: 50 });
+      for (let i = 0; i < 3000; i++) other.update(20 + i);
+      const target: TDigestBase = td;
+      target.merge(other);
+      check();
+    });
+
     it(`many values (${Ctor.name})`, () => {
       const n = 10000;
       const td = new Ctor();
@@ -154,6 +181,36 @@ describe('t-Digest', () => {
       expect(cdf[1]).toBe(1);
     });
   }
+
+  it('retains the scan rounding when half-integer weights lose precision', () => {
+    const td = sketchFromCentroids(0, 60, [
+      [0, 1],
+      [10, 2 ** 52],
+      [20, 1],
+      [30, 2],
+      [40, 3],
+      [50, 2],
+      [60, 1],
+    ]);
+    const rank = td.getRank(12);
+    for (let i = 0; i < 10; i++) expect(td.getRank(12)).toBe(rank);
+    const n = td.getTotalWeight();
+    expect(td.getQuantile((n - 5) / n)).toBe(35);
+  });
+
+  it('preserves uint32 addition of adjacent float weights on repeated queries', () => {
+    const source = new TDigestFloat();
+    for (const x of [0, 10, 20, 30]) source.update(x);
+    const bytes = source.serialize();
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    // Two middle centroids whose combined weight wraps to zero.
+    const firstWeight = MIN_OFFSET + 2 * 4 + 4;
+    view.setUint32(firstWeight + 8, 2 ** 31, true);
+    view.setUint32(firstWeight + 16, 2 ** 31, true);
+    const td = TDigestFloat.deserialize(bytes);
+    const quantile = td.getQuantile(0.75);
+    expect(td.getQuantile(0.75)).toBe(quantile);
+  });
 
   it('rank - two values', () => {
     const td = new TDigestDouble({ k: 100 });
