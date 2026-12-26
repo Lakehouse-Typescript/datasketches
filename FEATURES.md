@@ -1,5 +1,7 @@
 # DataSketches features
 
+[Quick start](README.md#quick-start) · [datasketches](README.md)
+
 ## Estimate distributions
 
 - Count distinct identifiers with HyperLogLog sketches.

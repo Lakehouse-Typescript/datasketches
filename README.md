@@ -1,10 +1,8 @@
-# datasketches
+# DataSketches — Streaming statistics for TypeScript
 
-Node.js 18+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+Estimate distinct counts, quantiles, and frequent items with Apache DataSketches algorithms in TypeScript. Check membership, sample streams, and exchange serialized sketches with Java, C++, and Python applications.
 
-TypeScript implementations of Apache DataSketches algorithms for distinct
-counts, quantiles, frequent items, membership, and sampling. Serialized sketches
-can be exchanged with Java, C++, and Python implementations.
+Node.js 18+ · [`datasketches` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guides](docs/index.md) · [Development](#development) · [License](LICENSE)
 
