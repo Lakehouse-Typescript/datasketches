@@ -2,6 +2,7 @@
  * HllUnion unit tests, ported from datasketches-cpp hll/test/HllUnionTest.cpp,
  * HllKxqRebuildTest.cpp, IsomorphicTest.cpp (union part) and HllArrayTest.cpp (composite).
  */
+import { deepStrictEqual } from 'node:assert';
 import { describe, expect, it } from 'vitest';
 import { HllSketch, HllUnion, TgtHllType } from '../../src/hll/index';
 import { HLL_BYTE_ARR_START, HllMode, tableRelErr } from '../../src/hll/hll-util';
@@ -369,8 +370,8 @@ describe('HllUnion isomorphism (IsomorphicTest)', () => {
           u.update(sk1);
           const sk2 = u.getResult(type);
           const msg = `lgK=${lgK} mode=${mode} type=${type}`;
-          expect(sk2.serializeUpdatable(), msg).toEqual(sk1.serializeUpdatable());
-          expect(sk2.serializeCompact(), msg).toEqual(sk1.serializeCompact());
+          deepStrictEqual(sk2.serializeUpdatable(), sk1.serializeUpdatable(), msg);
+          deepStrictEqual(sk2.serializeCompact(), sk1.serializeCompact(), msg);
         }
       }
     }
@@ -382,12 +383,14 @@ describe('HllUnion isomorphism (IsomorphicTest)', () => {
         if (lgK < 8 && mode === 1) continue;
         for (const type1 of TYPES) {
           const sk1 = buildSketch(lgK, type1, mode);
+          const updatable = sk1.serializeUpdatable();
+          const compact = sk1.serializeCompact();
           for (const type2 of TYPES) {
             if (type2 === type1) continue;
             const sk2 = sk1.copyAs(type2).copyAs(type1);
             const msg = `lgK=${lgK} mode=${mode} ${type1}->${type2}`;
-            expect(sk2.serializeUpdatable(), msg).toEqual(sk1.serializeUpdatable());
-            expect(sk2.serializeCompact(), msg).toEqual(sk1.serializeCompact());
+            deepStrictEqual(sk2.serializeUpdatable(), updatable, msg);
+            deepStrictEqual(sk2.serializeCompact(), compact, msg);
           }
         }
       }
