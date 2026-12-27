@@ -77,6 +77,13 @@ console.log(distinct.getLowerBound(2), distinct.getEstimate(), distinct.getUpper
 console.log(values.getQuantile(0.5), values.getNormalizedRankError(false));
 ```
 
+## Read a sketch inside a larger buffer
+
+`new ByteReader(bytes, offset, length)` sets a byte window. Positions are
+absolute, so `reader.seek(offset)` rewinds to its start. Use safe integer
+offsets and lengths. Seeking past either edge raises `SketchFormatError`
+and keeps the previous position.
+
 ## Development
 
 ```sh

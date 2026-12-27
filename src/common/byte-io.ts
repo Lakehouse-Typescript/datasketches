@@ -188,6 +188,7 @@ export class ByteReader {
   readonly bytes: Uint8Array;
   private readonly view: DataView;
   private pos: number;
+  private readonly start: number;
   private readonly end: number;
 
   /** Creates a reader over `bytes[offset, offset + length)` (no copy is made). */
@@ -195,11 +196,18 @@ export class ByteReader {
     if (!(bytes instanceof Uint8Array)) {
       throw new TypeError('expected a Uint8Array');
     }
-    if (offset < 0 || length < 0 || offset + length > bytes.length) {
+    if (
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(length) ||
+      offset < 0 ||
+      length < 0 ||
+      offset + length > bytes.length
+    ) {
       throw new RangeError('offset/length out of range');
     }
     this.bytes = bytes;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.start = offset;
     this.pos = offset;
     this.end = offset + length;
   }
@@ -216,7 +224,7 @@ export class ByteReader {
 
   /** Throws a {@link SketchFormatError} if fewer than `n` bytes remain. */
   need(n: number, what = 'data'): void {
-    if (n < 0 || this.pos + n > this.end) {
+    if (!Number.isSafeInteger(n) || n < 0 || n > this.remaining) {
       throw new SketchFormatError(
         `insufficient bytes reading ${what}: need ${n} at offset ${this.pos}, have ${this.end - this.pos}`,
       );
@@ -232,7 +240,9 @@ export class ByteReader {
 
   /** Moves the read position to an absolute offset. */
   seek(absolute: number): this {
-    if (absolute < 0 || absolute > this.end) throw new SketchFormatError(`seek out of range: ${absolute}`);
+    if (!Number.isSafeInteger(absolute) || absolute < this.start || absolute > this.end) {
+      throw new SketchFormatError(`seek out of range: ${absolute}`);
+    }
     this.pos = absolute;
     return this;
   }

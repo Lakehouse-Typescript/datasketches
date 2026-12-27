@@ -26,6 +26,22 @@ import { Xoshiro128Random, randomInt } from '../../src/common/random';
 import { normalizeSeed } from '../../src/common/seed';
 
 describe('ByteWriter / ByteReader', () => {
+  it('keeps an embedded reader within its byte window', () => {
+    const bytes = Uint8Array.of(9, 1, 2, 8);
+    const input = new ByteReader(bytes, 1, 2);
+    for (const n of [NaN, 0.5, Infinity, -1]) {
+      expect(() => new ByteReader(bytes, n)).toThrow(RangeError);
+      expect(() => new ByteReader(bytes, 0, n)).toThrow(RangeError);
+      expect(() => input.skip(n)).toThrow(SketchFormatError);
+      expect(() => input.seek(n)).toThrow(SketchFormatError);
+      expect(() => input.bytesView(n)).toThrow(SketchFormatError);
+    }
+    expect(() => input.seek(0)).toThrow(SketchFormatError);
+    expect(input.position).toBe(1);
+    expect(input.seek(3).remaining).toBe(0);
+    expect(input.seek(1).bytesCopy(2)).toEqual(Uint8Array.of(1, 2));
+  });
+
   it('round-trips all primitive types little-endian', () => {
     const w = new ByteWriter(1);
     w.u8(0xab).u16(0xbeef).i16(-2).u32(0xdeadbeef).i32(-5).u64(0xfedcba9876543210n).i64(-7n);
