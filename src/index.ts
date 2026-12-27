@@ -16,3 +16,4 @@ export * from './count/index';
 export * from './filters/index';
 export * from './sampling/index';
 export * from './density/index';
+export { isSketchFormatError } from './error-definitions.js';

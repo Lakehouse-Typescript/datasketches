@@ -84,6 +84,12 @@ absolute, so `reader.seek(offset)` rewinds to its start. Use safe integer
 offsets and lengths. Seeking past either edge raises `SketchFormatError`
 and keeps the previous position.
 
+## Narrow caught errors
+
+Import `isSketchFormatError` from `datasketches` or `datasketches/errors`.
+`isSketchFormatError(error)` narrows a caught value to `SketchFormatError`.
+Inspect the message to locate the invalid sketch data.
+
 ## Development
 
 ```sh

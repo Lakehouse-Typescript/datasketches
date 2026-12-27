@@ -5,3 +5,7 @@ export class SketchFormatError extends Error {
     this.name = 'SketchFormatError';
   }
 }
+
+export function isSketchFormatError(error: unknown): error is SketchFormatError {
+  return error instanceof SketchFormatError;
+}
