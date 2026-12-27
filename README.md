@@ -49,7 +49,7 @@ for (const k of [16, 64]) {
   union.update(sample);
 }
 const result = union.getResult();
-console.log(result.getN(), result.getK()); // 200 16
+if (result) console.log(result.getN(), result.getK()); // 200 16
 ```
 
 `maxK` is a ceiling. The first stream already sampled 100 items into 16
