@@ -315,7 +315,6 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    */
   getQuantile(rank: number, inclusive = true): T {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    checkRank(rank);
     return this.setupSortedView().getQuantile(rank, inclusive);
   }
 
@@ -324,11 +323,9 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    * @throws Error if the sketch is empty
    * @throws RangeError if a rank is not in [0, 1]
    */
-  getQuantiles(ranks: readonly number[], inclusive = true): T[] {
+  getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    for (const rank of ranks) checkRank(rank);
-    const view = this.setupSortedView();
-    return ranks.map((rank) => view.getQuantile(rank, inclusive));
+    return this.setupSortedView().getQuantiles(ranks, inclusive);
   }
 
   /**
@@ -978,12 +975,6 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
       }
     }
     return false;
-  }
-}
-
-function checkRank(rank: number): void {
-  if (!(rank >= 0 && rank <= 1)) {
-    throw new RangeError(`normalized rank cannot be less than zero or greater than 1.0: ${rank}`);
   }
 }
 

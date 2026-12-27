@@ -9,6 +9,7 @@
  *    inclusive normalized rank > r.
  */
 
+import { log2Floor } from './bits';
 import { crLog } from './cr-math';
 import type { Comparator } from './comparator';
 
@@ -186,11 +187,22 @@ export class QuantilesSortedView<T> {
   /** Quantile (item) at the given normalized rank in [0, 1]. */
   getQuantile(rank: number, inclusive = true): T {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    if (!Number.isFinite(rank) || rank < 0 || rank > 1) {
+      throw new RangeError(`Expected a normalized rank in [0, 1], got ${rank}`);
+    }
     const x = rank * this.totalWeight;
     const weight = Math.trunc(inclusive ? Math.ceil(x) : x);
     const idx = inclusive ? this.lowerBoundWeight(weight) : this.upperBoundWeight(weight);
     if (idx === this.items.length) return this.items[this.items.length - 1]!;
     return this.items[idx]!;
+  }
+
+  /** Quantiles in input order, including repeated ranks and typed arrays. */
+  getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
+    if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    const result = new Array<T>(ranks.length);
+    for (let i = 0; i < ranks.length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
+    return result;
   }
 
   /**
@@ -201,7 +213,24 @@ export class QuantilesSortedView<T> {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
     this.checkSplitPoints(splitPoints);
     const ranks = new Array<number>(splitPoints.length + 1);
-    for (let i = 0; i < splitPoints.length; i++) ranks[i] = this.getRank(splitPoints[i]!, inclusive);
+    // Both sequences are sorted. Walk the items once for dense histograms.
+    const n = this.items.length;
+    if (splitPoints.length * (1 + log2Floor(n)) >= n + splitPoints.length) {
+      let cursor = 0;
+      for (let i = 0; i < splitPoints.length; i++) {
+        const split = splitPoints[i]!;
+        while (cursor < n) {
+          const order = this.comparator(this.items[cursor]!, split);
+          if (inclusive ? order > 0 : order >= 0) break;
+          cursor++;
+        }
+        ranks[i] = cursor === 0 ? 0 : this.weights[cursor - 1]! / this.totalWeight;
+      }
+    } else {
+      for (let i = 0; i < splitPoints.length; i++) {
+        ranks[i] = this.getRank(splitPoints[i]!, inclusive);
+      }
+    }
     ranks[splitPoints.length] = 1;
     return ranks;
   }

@@ -9,8 +9,8 @@ or Python, and the other way around.
 
 The reference implementation is
 [datasketches-cpp](https://github.com/apache/datasketches-cpp), used through its official Python
-bindings ([`datasketches` on PyPI](https://pypi.org/project/datasketches/)) and, where the bindings
-do not expose something, through small C++ programs compiled against its headers.
+bindings ([`datasketches` on PyPI](https://pypi.org/project/datasketches/)) and through small C++
+programs compiled against its headers for operations available directly in C++.
 The compatibility workflow runs this suite on demand.
 
 Verification happens at three levels:
@@ -39,10 +39,9 @@ Deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom filter, and eve
 exact mode) serialize to **byte-identical** output when built from the same input and hashing
 implementation as the reference.
 
-Randomized sketches (KLL, Quantiles, REQ, VarOpt, EBPPS, Density) cannot produce the same bytes
-as another implementation once a random decision has been made. For those, the guarantee is that
-any serialized state reads back identically in both directions, and that accuracy matches the
-published error bounds.
+Randomized sketches (KLL, Quantiles, REQ, VarOpt, EBPPS, Density) make independent sampling
+decisions, so serialized bytes can vary between runs. Both implementations read a given
+serialized state identically, and accuracy follows the published error bounds.
 
 ## Reference versions
 
@@ -52,55 +51,48 @@ released Python package lags the C++ sources, this library follows the current C
 
 ## Floating-point functions and engine independence
 
-Several estimates and bounds depend on `exp`, `log` and `pow`. ECMAScript leaves the accuracy of
-`Math.exp`, `Math.log` and `Math.pow` unspecified, and they really do differ: V8's `Math.exp` misses
-the correctly rounded result in about 5% of cases, and Node 22's `Math.pow` in about 8% (Node 24
-changed its implementation). Using them would make results depend on the JavaScript engine and
-its version.
+Several estimates and bounds depend on `exp`, `log` and `pow`. ECMAScript allows accuracy to
+vary by engine. In the reference comparisons, V8’s `Math.exp` differed from correct rounding
+in about 5% of cases, and Node 22’s `Math.pow` in about 8%. Node 24 changed its implementation.
 
-This library instead uses correctly rounded implementations (`src/common/cr-math.ts`): double-double
-evaluation rounded once, with exact bigint arithmetic for integer powers, whose results can fall
-exactly on a rounding midpoint. They agree with an exact reference on every one of 210,000 test
-vectors. As a result:
+For reproducible results, [the math routines](../src/common/cr-math.ts) use double-double evaluation
+with a single rounding step. Exact bigint arithmetic handles integer powers, including rounding
+midpoints. The results match an exact reference on all 210,000 test vectors.
 
 - Every result is bit-identical on every JavaScript engine. CI checks a fingerprint of results from
   all families (`scripts/determinism.mjs`); it is identical on Node.js 18, 20, 22 and 24, Deno and
   Bun (JavaScriptCore).
-- Results equal the C++ reference wherever its C library is correctly rounded. glibc 2.43 is not,
-  for about 0.04% of `exp`, 0.01% of `log` and 0.15% of `pow` evaluations, and its results also
-  depend on the CPU features it detects; other C libraries differ further. In those rare cases a
-  C++ value can be 1 ulp from the correctly rounded value computed here. One fixture hits such a
-  case and is documented in its test.
+- Results match correctly rounded C++ evaluations. On glibc 2.43, rounding differences occur
+  in about 0.04% of `exp`, 0.01% of `log` and 0.15% of `pow` evaluations. CPU features and the C
+  library also influence rounding. One fixture documents a 1 ULP difference between C++ and the
+  correctly rounded result here.
 - HLL is the exception by design: like the reference, it uses fdlibm's logarithm (Java's
   `StrictMath.log`), which is ported bit for bit.
 
-## Where the references disagree, and reference bugs
+## Choosing cross-language formats
 
-The port surfaced a number of places where Java and C++ differ from each other, and a few bugs
-in the references. In every case this library reads all images either reference writes; when they
-disagree, it follows C++ unless noted.
+This library reads images from both Java and C++. The table shows which conventions each
+family follows when the references differ. C++ is the default.
 
 | Family           | Finding                                                                                                                                                                                                                                                                                             | Behavior here                                                                                                                                                                                 |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CPC              | C++ chooses the compression table for PINNED/SLIDING sketches with 32-bit arithmetic that overflows; Java uses 64-bit. Images differ for lgK >= 21, for lgK 20 above ~4.3M coupons and for lgK 19 beyond ~10^8 items, and C++ cannot serialize some lgK 20 sketches at all.                         | Byte-identical with C++; throws where C++ cannot serialize. Java/C++ divergence documented in `CpcSketch`.                                                                                    |
-| Quantiles        | C++ misreads Java "updatable" images whose level bit pattern has gaps (for example n=167, k=16).                                                                                                                                                                                                    | Read as Java writes them.                                                                                                                                                                     |
+| CPC | C++ uses 32-bit arithmetic for the PINNED/SLIDING compression table. Java uses 64-bit arithmetic. Overflow changes the image at lgK >= 21, at lgK 20 above about 4.3M coupons and at lgK 19 beyond about 10^8 items. | Matches C++ bytes and signals the same serialization errors for some lgK 20 sketches. See `CpcSketch` for details. |
+| Quantiles | Java “updatable” images can have gaps in their level bit pattern (n=167, k=16). The C++ reader interprets those levels differently. | Reads the original Java level layout. |
 | Quantiles        | Java rounds natural ranks before ceil/floor: `getQuantile(0.14)` over 1..100 is 15 in C++ and 14 in Java.                                                                                                                                                                                           | Follows C++.                                                                                                                                                                                  |
-| KLL, REQ         | Java (and current C++ for KLL) answer queries from a sorted view that includes the exact min and max; the Python 5.2 package does not.                                                                                                                                                              | Follows current C++.                                                                                                                                                                          |
-| t-Digest         | Java uses fused multiply-add and never merges into the last centroid; Python 5.2 retains its earlier centroid-merge and float-rank arithmetic; the C++ "last item" check is always true.                                                                                                            | Byte-identical with current C++; Python 5.2 images read and round-trip, with float ranks, CDF and PMF within 1e-6.                                                                            |
-| Bloom filter     | C++ `query_and_update` after `update` loses the dirty flag and then writes an image C++ itself refuses to read.                                                                                                                                                                                     | The flag is kept, so the image stays readable everywhere.                                                                                                                                     |
-| VarOpt           | C++ and Java can produce an invalid union result from valid inputs (the check compares against a gadget tau that is NaN at that point); the C++ estimation-mode check also throws on ordinary input through rounding; Java `VarOptItemsUnion.getResult()` can corrupt the union via a shallow copy. | Results are always valid and byte-identical with C++/Java wherever theirs are valid.                                                                                                          |
+| KLL, REQ | Java and current C++ for KLL include the exact minimum and maximum in the sorted view. Python 5.2 omits these endpoints from the view. | Follows current C++. |
+| t-Digest | Java uses fused multiply-add and keeps the last centroid separate. Python 5.2 uses its earlier centroid merge and float ranks. The C++ last-item check always evaluates to true. | Matches current C++ bytes. Python 5.2 images round-trip with float ranks, CDF and PMF within 1e-6. |
+| Bloom filter | In C++, calling `query_and_update` after `update` clears the dirty flag and can produce an image that the C++ reader rejects. | Preserves the flag for a portable, readable image. |
+| VarOpt | Reference results can vary with a NaN gadget tau in the union check, C++ rounding in estimation mode and shared state in the shallow copy returned by Java’s `VarOptItemsUnion.getResult()`. | Preserves a valid union and matches the bytes of valid C++ and Java results. |
 | Density          | The released Python package reads and writes family id 19; current C++ and Java use 23.                                                                                                                                                                                                             | Writes 23, reads both.                                                                                                                                                                        |
 | Count-Min        | Current C++ writes serial version 2 (XXH64 hashing); Python 5.2 writes version 1 with libstdc++-derived row seeds; Java's version 1 uses `java.util.Random` seeds.                                                                                                                                  | Writes version 2 by default; reads and writes version 1 with either seed scheme. Python byte checks use integer keys, while string-keyed images are checked for read and query compatibility. |
 | Frequent items   | C++ hashes items with `std::hash`, Java with `hashCode`; map order (and so byte order) follows the hash.                                                                                                                                                                                            | Default hashers reproduce libstdc++ `std::hash` (bytes identical to C++/Python on Linux); `FrequentLongsSketch` follows Java.                                                                 |
 | Theta            | Current C++ allows lgK down to 4, writes seed hash 0 for empty images and flags single-item images with 0x20; older writers differ.                                                                                                                                                                 | Follows current C++; reads all variants.                                                                                                                                                      |
-| Array of doubles | Java never sets the ordered flag on images with at most one entry; C++ does.                                                                                                                                                                                                                        | Follows C++ (one bit differs from Java).                                                                                                                                                      |
+| Array of doubles | For zero or one entry, Java clears the ordered flag and C++ sets it. | Matches C++ with a one-bit difference from Java. |
 | EBPPS            | The scaling parameter is an inverse weight and can exceed 1 for fractional inputs. Java and C++ readers currently limit it to 1.                                                                                                                                                                    | Reads positive finite scaling parameters. For exchange with those readers, scale weights so the maximum is at least 1.                                                                        |
 
-This library is also stricter than the references when reading: an image whose fields
-contradict each other (for example a CPC coupon count that disagrees with the decoded data, HLL
-registers that disagree with the stored sums, or a KLL `n` that disagrees with its levels) is
-rejected with `SketchFormatError` instead of being accepted and failing later. A seeded fuzz
-suite (`test/robustness`) checks every deserializer against this contract.
+Readers check that the decoded data matches the header. Examples include CPC coupon counts,
+HLL register sums and KLL level totals. A mismatch raises `SketchFormatError` during deserialization.
+A seeded fuzz suite (`test/robustness`) checks each reader against this contract.
 
 ## Running the compatibility suite
 

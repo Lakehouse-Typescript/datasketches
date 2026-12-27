@@ -225,6 +225,26 @@ describe('QuantilesSortedView', () => {
     expect(() => v.getCDF([NaN])).toThrow(RangeError);
   });
 
+  it('checks direct and bulk quantile ranks and preserves typed-array order', () => {
+    const v = view([1, 2, 3], [2, 1, 1]);
+    expect(v.getQuantiles(Float64Array.of(1, 0.5, 0, 0.5))).toEqual([3, 1, 1, 1]);
+    expect(v.getQuantiles([0.5], false)).toEqual([2]);
+    for (const rank of [NaN, -Infinity, Infinity, -0.1, 1.1]) {
+      expect(() => v.getQuantile(rank)).toThrow(RangeError);
+      expect(() => v.getQuantiles([0, rank])).toThrow(RangeError);
+    }
+    expect(() => view([], []).getQuantiles([])).toThrow();
+  });
+
+  it('matches scalar ranks across dense split points, duplicates and unequal weights', () => {
+    const v = view([1, 2, 2, 2, 5, 9, 10], [1, 2, 3, 1, 5, 2, 4]);
+    const splits = Array.from({ length: 30 }, (_, i) => (i - 3) / 2);
+    for (const inclusive of [true, false]) {
+      const ranks = splits.map((split) => v.getRank(split, inclusive));
+      expect(v.getCDF(splits, inclusive)).toEqual([...ranks, 1]);
+    }
+  });
+
   it('min/max handling', () => {
     const v = new QuantilesSortedView<number>(numberComparator, true);
     v.addMin(0);

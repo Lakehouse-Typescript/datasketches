@@ -55,12 +55,6 @@ function adjustK(k: number): number {
   return Math.max(k & -2, REQ_MIN_K);
 }
 
-function checkRank(rank: number): void {
-  if (!(rank >= 0 && rank <= 1)) {
-    throw new RangeError(`Normalized rank cannot be less than 0 or greater than 1: ${rank}`);
-  }
-}
-
 function isExactRank(k: number, numLevels: number, rank: number, n: number, hra: boolean): boolean {
   const baseCap = k * REQ_INIT_NUM_SECTIONS;
   if (numLevels === 1 || n <= baseCap) return true;
@@ -322,7 +316,6 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getQuantile(rank: number, inclusive = true): T {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    checkRank(rank);
     return this.setupSortedView().getQuantile(rank, inclusive);
   }
 
@@ -331,11 +324,9 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    * @throws Error if the sketch is empty
    * @throws RangeError if a rank is not in [0, 1]
    */
-  getQuantiles(ranks: readonly number[], inclusive = true): T[] {
+  getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    for (const rank of ranks) checkRank(rank);
-    const view = this.setupSortedView();
-    return ranks.map((rank) => view.getQuantile(rank, inclusive));
+    return this.setupSortedView().getQuantiles(ranks, inclusive);
   }
 
   /**

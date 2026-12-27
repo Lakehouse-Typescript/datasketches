@@ -538,9 +538,6 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getQuantile(rank: number, inclusive = true): T {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    if (!(rank >= 0 && rank <= 1)) {
-      throw new RangeError('Normalized rank cannot be less than 0 or greater than 1');
-    }
     return this.getSortedView().getQuantile(rank, inclusive);
   }
 
@@ -549,11 +546,9 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    * @throws Error if the sketch is empty
    * @throws RangeError if a rank is not in [0, 1]
    */
-  getQuantiles(ranks: readonly number[], inclusive = true): T[] {
+  getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    const result = new Array<T>(ranks.length);
-    for (let i = 0; i < ranks.length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
-    return result;
+    return this.getSortedView().getQuantiles(ranks, inclusive);
   }
 
   /**

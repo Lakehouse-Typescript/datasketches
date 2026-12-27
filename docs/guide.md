@@ -13,12 +13,12 @@ that use the reference implementations. Compatibility is checked byte for byte
 against reference fixtures (see [Compatibility](#compatibility)).
 
 - Every sketch family of the reference C++ library, plus Java's Reservoir sampling and LongsSketch
-- Zero runtime dependencies and no Node-specific APIs (enforced by lint); the built package is
+- Zero runtime dependencies and portable JavaScript APIs enforced by lint. The built package is
   tested on Node.js 18, 20, 22 and 24, Deno 2, Bun 1 and Chromium
   (`scripts/browser-smoke.html`)
 - ESM and CommonJS builds with full type definitions
-- Bit-identical results on every JavaScript engine: no engine-dependent math (correctly rounded
-  `exp`, `log` and `pow`), checked in CI with a fingerprint over all families
+- Correctly rounded `exp`, `log` and `pow` for reproducible results across engines,
+  checked in CI with a fingerprint over all families
 - More than 2,000 tests, checked against thousands of fixtures produced by the reference
   implementations
 
@@ -29,9 +29,9 @@ npm install datasketches
 ```
 
 Import from the package root or from a family subpath such as `datasketches/hll`,
-`datasketches/kll` or `datasketches/theta`. Bundlers drop every family you
-don't use: an application importing only `KllDoublesSketch` bundles about 25 KB minified (8 KB
-gzipped), and one importing only `BloomFilter` about 17 KB.
+`datasketches/kll` or `datasketches/theta`. Bundlers can keep just the imported families.
+An application using only `KllDoublesSketch` bundles about 25 KB minified (8 KB gzipped).
+A `BloomFilter` application bundles about 17 KB minified.
 
 ## Quick start
 
@@ -290,7 +290,7 @@ sketches accept `number | bigint | string | Uint8Array | ArrayBufferView`:
 
 Because `2.0 === 2` in JavaScript, an integral double is hashed as an integer. When the other side
 of your pipeline calls `update(double)` with integral values, use `updateDouble(x)`. Custom seeds
-are supported everywhere (`seed: 12345n`); sketches built with different seeds cannot be merged.
+are supported everywhere (`seed: 12345n`). Use the same seed for every sketch in a merge.
 
 ## Compatibility
 
@@ -309,10 +309,9 @@ Randomized sketches (KLL, Quantiles, REQ, VarOpt, EBPPS, Reservoir, Density) mak
 so their bytes differ between runs in every implementation; for those the guarantee is that any
 serialized state reads back identically in both directions. Where the C++ and Java references
 disagree with each other, this library follows C++ and the difference is documented in the
-relevant class. Bounds that involve `exp`, `log` or `pow` use correctly rounded functions, so
-they can differ by one ulp from C++ on the rare inputs where the C library is not correctly
-rounded (one such case appears in the fixtures). Details, including a few reference bugs found during the port, are in
-[compatibility notes](COMPATIBILITY.md).
+relevant class. Bounds that involve `exp`, `log` or `pow` use correctly rounded functions.
+Rounding in the C library can produce a one-ULP difference in C++ results. One fixture
+captures this case. See the [compatibility notes](COMPATIBILITY.md) for the per-family choices.
 
 ## Randomness
 

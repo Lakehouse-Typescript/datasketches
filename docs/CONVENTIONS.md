@@ -36,9 +36,9 @@ Families: `theta`, `tuple`, `hll`, `cpc`, `kll`, `quantiles`, `req`, `tdigest`, 
 - No runtime dependencies.
 - TSDoc (`/** ... */`) on every exported class, method and type, written for users.
   Mention the C++/Java source a file was ported from in a short header comment.
-- Never use `Math.exp`, `Math.log`, `Math.pow` (or `log2`, `log10`, ...) in library code: their
-  accuracy is engine-dependent. Use `crExp`, `crLog`, `crPow` from `src/common/cr-math.ts`
-  (enforced by lint). `Math.sqrt` and basic arithmetic are exactly rounded and fine.
+- Use `crExp`, `crLog` and `crPow` from `src/common/cr-math.ts` for consistent rounding. Lint
+  excludes engine-dependent functions such as `Math.exp`, `Math.log`, `Math.pow`, `Math.log2`
+  and `Math.log10`. Use `Math.sqrt` and basic arithmetic directly.
 - Keep hot paths allocation-free: typed arrays (`Uint8Array`, `Uint32Array`, `Float64Array`,
   `BigUint64Array`) for internal storage, no closures or temporary objects per update.
 
@@ -69,18 +69,18 @@ Mirror the Java/C++ API with TypeScript idioms:
   so names must not collide across families): `UpdateThetaSketch`, `CompactThetaSketch`,
   `ThetaUnion`, `HllSketch`, `HllUnion`, `CpcSketch`, `KllSketch`, `ReqSketch`, ...
 - Construction via an options object: `new UpdateThetaSketch({ lgK: 12, seed: 9001n })`.
-  Builders are not needed. Validate options and throw `RangeError` with a clear message.
+  Validate the options in the constructor. Throw `RangeError` with a clear message for validation errors.
 - Java-style accessor methods: `getEstimate()`, `getLowerBound(numStdDev)`,
   `getUpperBound(numStdDev)`, `isEmpty()`, `isEstimationMode()`, `getN()`, `getK()`,
   `getNumRetained()`, `getSerializedSizeBytes()`, `toString(...)`.
 - `serialize(): Uint8Array` (or `serialize(serde)` for items sketches) and
   `static deserialize(bytes: Uint8Array, options?)` with a single options object
   (`{ seed, serde, comparator, random, kernel, ... }` as applicable; required when it must contain a
-  `serde`). No positional seeds or serdes. Use `ByteWriter` / `ByteReader` from
-  `src/common/byte-io.ts`. Malformed or truncated input must throw `SketchFormatError` (never return
-  garbage, never read out of bounds, never loop forever, never allocate more than the image can
-  justify). An accepted image must yield a fully consistent sketch: every query, merge, update and
-  re-serialization must work. Support every serial version the C++ reference can read.
+  `serde`). Pass seeds and serdes by name. Use `ByteWriter` and `ByteReader` from
+  `src/common/byte-io.ts`. Bound each read, allocation and loop by the available image data.
+  Throw `SketchFormatError` for malformed or truncated input. Accept fully consistent sketches
+  that support queries, merging, updates and re-serialization. Support every serial version
+  the C++ reference can read.
 - Items sketches take a `Comparator<T>` (and a `SerDe<T>` only for (de)serialization):
   `new KllSketch<string>({ k: 200, comparator: stringComparator })`,
   `sketch.serialize(new StringSerDe())`, `KllSketch.deserialize(bytes, { serde, comparator })`.
@@ -125,9 +125,8 @@ Three layers, all required:
    `npx vitest run -c vitest.compat.config.ts compat/<family>.compat.test.ts`): TS serializes
    sketches into a temp dir, `compat/python/<family>_verify.py` deserializes them with the reference
    and prints JSON, and the test compares results. Use `compat/helpers.ts`; skip with
-   `describe.skipIf(!pythonAvailable())`. Note that `describe.skipIf` still evaluates the
-   suite body, so calls into the reference belong in `beforeAll` / `it`, never at the top
-   level of the `describe` callback.
+   `describe.skipIf(!pythonAvailable())`. Place reference calls inside `beforeAll` or `it`
+   because `describe.skipIf` evaluates the suite body even for skipped suites.
 
 ## Quality gates
 

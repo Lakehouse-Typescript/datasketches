@@ -4,7 +4,7 @@ Estimate distinct counts, quantiles, and frequent items with Apache DataSketches
 
 Node.js 18+ · [`datasketches` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guides](docs/index.md) · [Development](#development) · [License](LICENSE)
+[Quick start](#quick-start) · [Cardinality and quantiles](#count-distinct-ids-and-estimate-the-median) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guides](docs/index.md) · [Development](#development) · [License](LICENSE)
 
 ## Quick start
 
@@ -12,9 +12,9 @@ Node.js 18+ · [`datasketches` on npm][lh-pkg] · [Ecosystem][lh-hub]
 npm install datasketches
 ```
 
-Save this as `example.mjs` and run `node example.mjs`. Each ID appears
-twice. The HLL sketch estimates about 100,000 distinct IDs from
-200,000 updates. The bounds show the uncertainty at two standard deviations.
+Save this as `example.mjs` and run `node example.mjs`. Each ID appears twice.
+Look for an estimate close to 100,000 distinct IDs across 200,000 updates.
+The lower and upper bounds describe the uncertainty at two standard deviations.
 
 ```js
 import { HllSketch } from 'datasketches';
@@ -31,6 +31,10 @@ console.log({
   upper: sketch.getUpperBound(2),
 });
 ```
+
+For another process or language, send the bytes from `sketch.serializeCompact()`.
+In TypeScript, `HllSketch.deserialize(bytes)` restores the sketch for further updates.
+Use the same input representation in each language, especially for integers and doubles.
 
 The [examples guide](docs/guide.md) covers quantiles, set operations,
 frequent items, filters, sampling, and serialization. See the
