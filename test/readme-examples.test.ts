@@ -38,11 +38,17 @@ import {
 describe('README examples', () => {
   it('quick start: HLL distinct count', () => {
     const sketch = new HllSketch({ lgConfigK: 12 });
-    for (let i = 0; i < 1_000_000; i++) sketch.update(`user-${i}`);
-    const estimate = sketch.getEstimate(); // ~1,000,000 (±1.6% at 1 std dev)
+    for (let i = 0; i < 100_000; i++) {
+      const id = `user-${i}`;
+      sketch.update(id);
+      sketch.update(id);
+    }
+    const estimate = sketch.getEstimate();
+    expect(sketch.getLowerBound(2)).toBeLessThan(estimate);
+    expect(sketch.getUpperBound(2)).toBeGreaterThan(estimate);
     const bytes = sketch.serializeCompact(); // ~2 KB, readable by Java, C++ and Python
     const copy = HllSketch.deserialize(bytes);
-    expect(Math.abs(estimate / 1_000_000 - 1)).toBeLessThan(0.05);
+    expect(Math.abs(estimate / 100_000 - 1)).toBeLessThan(0.05);
     expect(copy.getEstimate()).toBe(estimate);
   });
 

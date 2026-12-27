@@ -12,17 +12,24 @@ Node.js 18+ · [`datasketches` on npm][lh-pkg] · [Ecosystem][lh-hub]
 npm install datasketches
 ```
 
-Create an HLL sketch and estimate the number of distinct IDs:
-
-Save this as `example.mjs` and run `node example.mjs`.
-The estimate should be close to one million.
+Save this as `example.mjs` and run `node example.mjs`. Each ID appears
+twice. The HLL sketch estimates about 100,000 distinct IDs from
+200,000 updates. The bounds show the uncertainty at two standard deviations.
 
 ```js
 import { HllSketch } from 'datasketches';
 
 const sketch = new HllSketch({ lgConfigK: 12 });
-for (let i = 0; i < 1_000_000; i++) sketch.update(`user-${i}`);
-console.log(sketch.getEstimate());
+for (let i = 0; i < 100_000; i++) {
+  const id = `user-${i}`;
+  sketch.update(id);
+  sketch.update(id);
+}
+console.log({
+  estimate: sketch.getEstimate(),
+  lower: sketch.getLowerBound(2),
+  upper: sketch.getUpperBound(2),
+});
 ```
 
 The [examples guide](docs/guide.md) covers quantiles, set operations,
