@@ -9,7 +9,7 @@ import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import { popcount32 } from '../common/bits';
-import { QuantilesSortedView } from '../common/quantiles-sorted-view';
+import { checkRank, checkRanks, QuantilesSortedView } from '../common/quantiles-sorted-view';
 import { defaultRandom, randomBit, randomInt, type RandomSource } from '../common/random';
 import type { ItemCodec } from './codec';
 import type { MutableArrayLike } from './std-sort';
@@ -538,6 +538,7 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getQuantile(rank: number, inclusive = true): T {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
+    if (this.sortedView === null) checkRank(rank);
     return this.getSortedView().getQuantile(rank, inclusive);
   }
 
@@ -548,6 +549,7 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
+    if (this.sortedView === null) checkRanks(ranks);
     return this.getSortedView().getQuantiles(ranks, inclusive);
   }
 

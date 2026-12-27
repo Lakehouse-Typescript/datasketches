@@ -13,6 +13,26 @@ import { log2Floor } from './bits';
 import { crLog } from './cr-math';
 import type { Comparator } from './comparator';
 
+export function checkRank(rank: number): void {
+  if (!Number.isFinite(rank) || rank < 0 || rank > 1) {
+    throw new RangeError(`Expected a normalized rank in [0, 1], got ${rank}`);
+  }
+}
+
+function rankCount(ranks: ArrayLike<number>): number {
+  const length = ranks.length;
+  if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
+    throw new RangeError('Expected a valid array length for ranks');
+  }
+  return length;
+}
+
+/** Sorting can change the serialized sketch, so validate the whole request first. */
+export function checkRanks(ranks: ArrayLike<number>): void {
+  const length = rankCount(ranks);
+  for (let i = 0; i < length; i++) checkRank(ranks[i]!);
+}
+
 /** One entry of a {@link QuantilesSortedView}. */
 export interface SortedViewEntry<T> {
   /** The item. */
@@ -187,9 +207,7 @@ export class QuantilesSortedView<T> {
   /** Quantile (item) at the given normalized rank in [0, 1]. */
   getQuantile(rank: number, inclusive = true): T {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
-    if (!Number.isFinite(rank) || rank < 0 || rank > 1) {
-      throw new RangeError(`Expected a normalized rank in [0, 1], got ${rank}`);
-    }
+    checkRank(rank);
     const x = rank * this.totalWeight;
     const weight = Math.trunc(inclusive ? Math.ceil(x) : x);
     const idx = inclusive ? this.lowerBoundWeight(weight) : this.upperBoundWeight(weight);
@@ -200,8 +218,9 @@ export class QuantilesSortedView<T> {
   /** Quantiles in input order, including repeated ranks and typed arrays. */
   getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
-    const result = new Array<T>(ranks.length);
-    for (let i = 0; i < ranks.length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
+    const length = rankCount(ranks);
+    const result = new Array<T>(length);
+    for (let i = 0; i < length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
     return result;
   }
 

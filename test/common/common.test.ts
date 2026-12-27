@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { KllDoublesSketch } from '../../src/kll/index';
+import { ReqFloatsSketch } from '../../src/req/index';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
   clz64,
@@ -229,11 +231,24 @@ describe('QuantilesSortedView', () => {
     const v = view([1, 2, 3], [2, 1, 1]);
     expect(v.getQuantiles(Float64Array.of(1, 0.5, 0, 0.5))).toEqual([3, 1, 1, 1]);
     expect(v.getQuantiles([0.5], false)).toEqual([2]);
+    for (const ranks of [{}, { length: -1 }, { length: 'bad' }, { length: 0x100000000 }]) {
+      expect(() => v.getQuantiles(ranks as ArrayLike<number>)).toThrow(RangeError);
+    }
     for (const rank of [NaN, -Infinity, Infinity, -0.1, 1.1]) {
       expect(() => v.getQuantile(rank)).toThrow(RangeError);
       expect(() => v.getQuantiles([0, rank])).toThrow(RangeError);
     }
     expect(() => view([], []).getQuantiles([])).toThrow();
+  });
+
+  it('keeps serialized sketch order intact after a rejected rank', () => {
+    for (const sketch of [new KllDoublesSketch(), new ReqFloatsSketch()]) {
+      for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
+      const before = sketch.serialize();
+      expect(() => sketch.getQuantile(NaN)).toThrow(RangeError);
+      expect(() => sketch.getQuantiles([0.5, -1])).toThrow(RangeError);
+      expect(sketch.serialize()).toEqual(before);
+    }
   });
 
   it('matches scalar ranks across dense split points, duplicates and unequal weights', () => {

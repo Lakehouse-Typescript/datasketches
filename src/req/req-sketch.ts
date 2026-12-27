@@ -7,7 +7,7 @@
 
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
-import { QuantilesSortedView } from '../common/quantiles-sorted-view';
+import { checkRank, checkRanks, QuantilesSortedView } from '../common/quantiles-sorted-view';
 import { defaultRandom, type RandomSource } from '../common/random';
 import type { SerDe } from '../common/serde';
 import { genericItemOps, requireSerDe, type ItemOps } from '../kll/item-ops';
@@ -316,6 +316,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getQuantile(rank: number, inclusive = true): T {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
+    if (this.sortedView === null) checkRank(rank);
     return this.setupSortedView().getQuantile(rank, inclusive);
   }
 
@@ -326,6 +327,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getQuantiles(ranks: ArrayLike<number>, inclusive = true): T[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
+    if (this.sortedView === null) checkRanks(ranks);
     return this.setupSortedView().getQuantiles(ranks, inclusive);
   }
 
