@@ -159,6 +159,10 @@ describe('SerDe', () => {
     expect(roundTrip(new StringSerDe(), ['', 'a', 'héllo 😀'])).toEqual(['', 'a', 'héllo 😀']);
     expect(roundTrip(new Utf16StringSerDe(), ['', 'abc', '😀'])).toEqual(['', 'abc', '😀']);
   });
+  it('keeps leading U+FEFF in each length-prefixed string', () => {
+    const items = ['\uFEFF', 'text', '\uFEFFtext'];
+    expect(roundTrip(new StringSerDe(), items)).toEqual(items);
+  });
   it('string serde uses a u32 byte-length prefix', () => {
     const b = serializeItems(new StringSerDe(), ['ab']);
     expect(Array.from(b)).toEqual([2, 0, 0, 0, 97, 98]);

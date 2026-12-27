@@ -102,7 +102,7 @@ export function utf8Encode(value: string): Uint8Array {
   return encoder.encode(value);
 }
 
-const decoder = new TextDecoder('utf-8', { fatal: false });
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** Decodes UTF-8 bytes into a string. */
 export function utf8Decode(bytes: Uint8Array): string {

@@ -94,6 +94,16 @@ npm run check
 See [contribution guidance](CONTRIBUTING.md) and
 [API conventions](docs/CONVENTIONS.md).
 
+### Read a sketch at a byte offset
+
+Use a slice of a larger Node.js buffer to exercise unaligned reads. The Bloom
+filter fixture also checks that modifying the source after loading leaves the
+sketch intact.
+
+```sh
+npx --no-install vitest run test/common/byte-io-buffer.test.ts
+```
+
 ## License
 
 Apache-2.0. See [NOTICE](NOTICE) for attribution.
