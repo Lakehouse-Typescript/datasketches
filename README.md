@@ -2,11 +2,9 @@
 
 Estimate distinct counts, quantiles and frequent items with Apache DataSketches algorithms. Combine samples from separate streams and share serialized sketches with Java, C++ and Python applications.
 
-[`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
+Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
-
-Use Node.js 18+ and install the package.
 
 ```sh
 npm install datasketches
@@ -39,5 +37,3 @@ Use the same input representation in each language, especially for integers and 
 [Combine samples](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#combine-reservoirs-of-different-sizes) · [Estimate a median](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#count-distinct-ids-and-estimate-the-median)
 
 [Examples](docs/guide.md) · [Compatibility](docs/COMPATIBILITY.md) · [Buffers and development](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Contributing](CONTRIBUTING.md)
-
-[Apache 2.0](LICENSE) · [NOTICE](NOTICE)
