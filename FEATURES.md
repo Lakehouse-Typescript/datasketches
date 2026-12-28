@@ -17,4 +17,4 @@
 - Serialize sketches for storage or transfer between processes.
 - Check compatibility by sketch family when sharing data with Java, C++ and Python.
 
-[Count distinct IDs and estimate the median](README.md#count-distinct-ids-and-estimate-the-median) · [Combine reservoirs of different sizes](README.md#combine-reservoirs-of-different-sizes) · [Compatibility guide](docs/COMPATIBILITY.md)
+[Count distinct IDs and estimate the median](GUIDE.md#count-distinct-ids-and-estimate-the-median) · [Combine reservoirs of different sizes](GUIDE.md#combine-reservoirs-of-different-sizes) · [Compatibility guide](docs/COMPATIBILITY.md)
