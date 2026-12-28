@@ -220,7 +220,34 @@ export class QuantilesSortedView<T> {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
     const length = rankCount(ranks);
     const result = new Array<T>(length);
-    for (let i = 0; i < length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
+    const n = this.items.length;
+    if (length < 16 || length * 2 < n) {
+      for (let i = 0; i < length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
+      return result;
+    }
+    let cursor = 0;
+    let previous = 0;
+    // For dense percentile grids, walk the cumulative weights once. Switch back
+    // to binary search on the first decrease, without rereading the input.
+    for (let i = 0; i < length; i++) {
+      const rank = ranks[i]!;
+      checkRank(rank);
+      if (rank < previous) {
+        result[i] = this.getQuantile(rank, inclusive);
+        for (let j = i + 1; j < length; j++) result[j] = this.getQuantile(ranks[j]!, inclusive);
+        break;
+      }
+      previous = rank;
+      const x = rank * this.totalWeight;
+      const weight = inclusive ? Math.ceil(x) : Math.trunc(x);
+      while (
+        cursor < n - 1 &&
+        (inclusive ? this.weights[cursor]! < weight : this.weights[cursor]! <= weight)
+      ) {
+        cursor++;
+      }
+      result[i] = this.items[cursor]!;
+    }
     return result;
   }
 

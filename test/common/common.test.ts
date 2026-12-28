@@ -251,6 +251,19 @@ describe('QuantilesSortedView', () => {
     }
   });
 
+  it('matches scalar quantiles for dense ranks, including ties and a late change of order', () => {
+    const v = view([1, 2, 2, 4, 8, 9], [1, 3, 0, 4, 7, 1]);
+    const ranks = Float64Array.from({ length: 33 }, (_, i) => Math.floor(i / 2) / 16);
+    for (const inclusive of [true, false]) {
+      for (const input of [ranks, [...ranks, 0, 0.8, 0.2]]) {
+        expect(v.getQuantiles(input, inclusive)).toEqual(
+          Array.from(input, (r) => v.getQuantile(r, inclusive)),
+        );
+      }
+      expect(() => v.getQuantiles([...ranks, NaN], inclusive)).toThrow(RangeError);
+    }
+  });
+
   it('matches scalar ranks across dense split points, duplicates and unequal weights', () => {
     const v = view([1, 2, 2, 2, 5, 9, 10], [1, 2, 3, 1, 5, 2, 4]);
     const splits = Array.from({ length: 30 }, (_, i) => (i - 3) / 2);

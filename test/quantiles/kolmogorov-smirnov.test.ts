@@ -27,6 +27,25 @@ function pair(k: number, shift: number, seed: number): [QuantilesDoublesSketch, 
 }
 
 describe('Kolmogorov-Smirnov with classic Quantiles sketches', () => {
+  it('compares whole jumps in both CDFs when samples repeat the same value', () => {
+    const left = new QuantilesDoublesSketch({ k: 1024 });
+    const right = new QuantilesDoublesSketch({ k: 1024 });
+    for (let i = 0; i < 100; i++) left.update(1);
+    for (let i = 0; i < 1000; i++) right.update(1);
+    expect(KolmogorovSmirnov.delta(left, right, numberComparator)).toBe(0);
+    expect(KolmogorovSmirnov.test(left, right, 0.05, numberComparator)).toBe(false);
+  });
+
+  it('matches the largest difference in inclusive ranks for weighted, overlapping samples', () => {
+    const left = new QuantilesDoublesSketch({ k: 16, random: new Xoshiro128Random(1) });
+    const right = new QuantilesDoublesSketch({ k: 16, random: new Xoshiro128Random(2) });
+    for (let i = 0; i < 233; i++) left.update(i % 5);
+    for (let i = 0; i < 524; i++) right.update(1 + (i % 4));
+    const gaps = [0, 1, 2, 3, 4].map((x) => Math.abs(left.getRank(x) - right.getRank(x)));
+    expect(KolmogorovSmirnov.delta(left, right, numberComparator)).toBe(Math.max(...gaps));
+    expect(KolmogorovSmirnov.delta(right, left, numberComparator)).toBe(Math.max(...gaps));
+  });
+
   it('empty', () => {
     const sketch1 = new QuantilesDoublesSketch();
     const sketch2 = new QuantilesDoublesSketch();
