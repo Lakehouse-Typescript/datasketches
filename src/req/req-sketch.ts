@@ -7,7 +7,12 @@
 
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
-import { checkRank, checkRanks, QuantilesSortedView } from '../common/quantiles-sorted-view';
+import {
+  checkRank,
+  checkRanks,
+  checkSplitPoints,
+  QuantilesSortedView,
+} from '../common/quantiles-sorted-view';
 import { defaultRandom, type RandomSource } from '../common/random';
 import type { SerDe } from '../common/serde';
 import { genericItemOps, requireSerDe, type ItemOps } from '../kll/item-ops';
@@ -292,7 +297,8 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return this.setupSortedView().getPMF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.setupSortedView().getPMF(points, inclusive);
   }
 
   /**
@@ -303,7 +309,8 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return this.setupSortedView().getCDF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.setupSortedView().getCDF(points, inclusive);
   }
 
   /**
@@ -641,6 +648,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
   private normalizeSplitPoints(splitPoints: readonly T[]): T[] {
     const r = new Array<T>(splitPoints.length);
     for (let i = 0; i < splitPoints.length; i++) r[i] = this.ops.normalizeQuery(splitPoints[i]!);
+    if (this.sortedView === null) checkSplitPoints(r, this.comparator, this.ops.floatingPoint);
     return r;
   }
 

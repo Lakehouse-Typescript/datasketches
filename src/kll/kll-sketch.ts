@@ -13,6 +13,7 @@ import type { Comparator } from '../common/comparator';
 import {
   checkRank,
   checkRanks,
+  checkSplitPoints,
   QuantilesSortedView,
   type KolmogorovSmirnovSketch,
 } from '../common/quantiles-sorted-view';
@@ -345,7 +346,8 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return this.setupSortedView().getPMF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.setupSortedView().getPMF(points, inclusive);
   }
 
   /**
@@ -358,7 +360,8 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return this.setupSortedView().getCDF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.setupSortedView().getCDF(points, inclusive);
   }
 
   /**
@@ -676,6 +679,7 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
   protected normalizeSplitPoints(splitPoints: readonly T[]): T[] {
     const r = new Array<T>(splitPoints.length);
     for (let i = 0; i < splitPoints.length; i++) r[i] = this.ops.normalizeQuery(splitPoints[i]!);
+    if (this.sortedView === null) checkSplitPoints(r, this.comparator, this.ops.floatingPoint);
     return r;
   }
 

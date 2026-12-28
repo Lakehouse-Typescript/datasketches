@@ -33,6 +33,26 @@ export function checkRanks(ranks: ArrayLike<number>): void {
   for (let i = 0; i < length; i++) checkRank(ranks[i]!);
 }
 
+export function checkSplitPoints<T>(
+  splitPoints: readonly T[],
+  comparator: Comparator<T>,
+  floatingPoint: boolean,
+): void {
+  const n = splitPoints.length;
+  for (let i = 0; i < n; i++) {
+    if (floatingPoint && Number.isNaN(splitPoints[i] as unknown as number)) {
+      throw new RangeError('Values must not be NaN');
+    }
+    if (i < n - 1 && !(comparator(splitPoints[i]!, splitPoints[i + 1]!) < 0)) {
+      throw new RangeError(
+        floatingPoint
+          ? 'Values must be unique and monotonically increasing'
+          : 'Items must be unique and monotonically increasing',
+      );
+    }
+  }
+}
+
 /** One entry of a {@link QuantilesSortedView}. */
 export interface SortedViewEntry<T> {
   /** The item. */
@@ -257,7 +277,7 @@ export class QuantilesSortedView<T> {
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
-    this.checkSplitPoints(splitPoints);
+    checkSplitPoints(splitPoints, this.comparator, this.floatingPoint);
     const ranks = new Array<number>(splitPoints.length + 1);
     // Both sequences are sorted. Walk the items once for dense histograms.
     const n = this.items.length;
@@ -294,22 +314,6 @@ export class QuantilesSortedView<T> {
   *[Symbol.iterator](): IterableIterator<SortedViewEntry<T>> {
     for (let i = 0; i < this.items.length; i++) {
       yield { item: this.items[i]!, weight: this.getWeight(i), cumulativeWeight: this.weights[i]! };
-    }
-  }
-
-  private checkSplitPoints(splitPoints: readonly T[]): void {
-    const n = splitPoints.length;
-    for (let i = 0; i < n; i++) {
-      if (this.floatingPoint && Number.isNaN(splitPoints[i] as unknown as number)) {
-        throw new RangeError('Values must not be NaN');
-      }
-      if (i < n - 1 && !(this.comparator(splitPoints[i]!, splitPoints[i + 1]!) < 0)) {
-        throw new RangeError(
-          this.floatingPoint
-            ? 'Values must be unique and monotonically increasing'
-            : 'Items must be unique and monotonically increasing',
-        );
-      }
     }
   }
 

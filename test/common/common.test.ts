@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KllDoublesSketch } from '../../src/kll/index';
+import { QuantilesDoublesSketch } from '../../src/quantiles/index';
 import { ReqFloatsSketch } from '../../src/req/index';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
@@ -262,6 +263,25 @@ describe('QuantilesSortedView', () => {
       }
       expect(() => v.getQuantiles([...ranks, NaN], inclusive)).toThrow(RangeError);
     }
+  });
+
+  it('rejects invalid histogram splits before sorting the sketch', () => {
+    for (const sketch of [new KllDoublesSketch(), new ReqFloatsSketch(), new QuantilesDoublesSketch()]) {
+      for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
+      const before = [...sketch];
+      expect(() => sketch.getCDF([2, 2])).toThrow(RangeError);
+      expect(() => sketch.getPMF([NaN])).toThrow(RangeError);
+      expect([...sketch]).toEqual(before);
+      expect(sketch.getCDF([1, 2])).toEqual([0.2, 0.4, 1]);
+    }
+  });
+
+  it('rejects float32 splits that become equal on conversion before sorting', () => {
+    const sketch = new ReqFloatsSketch();
+    for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
+    const before = sketch.serialize();
+    expect(() => sketch.getCDF([1, 1 + Number.EPSILON])).toThrow(RangeError);
+    expect(sketch.serialize()).toEqual(before);
   });
 
   it('matches scalar ranks across dense split points, duplicates and unequal weights', () => {

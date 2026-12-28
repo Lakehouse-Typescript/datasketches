@@ -9,7 +9,12 @@ import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import { popcount32 } from '../common/bits';
-import { checkRank, checkRanks, QuantilesSortedView } from '../common/quantiles-sorted-view';
+import {
+  checkRank,
+  checkRanks,
+  checkSplitPoints,
+  QuantilesSortedView,
+} from '../common/quantiles-sorted-view';
 import { defaultRandom, randomBit, randomInt, type RandomSource } from '../common/random';
 import type { ItemCodec } from './codec';
 import type { MutableArrayLike } from './std-sort';
@@ -563,7 +568,8 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    return this.getSortedView().getCDF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.getSortedView().getCDF(points, inclusive);
   }
 
   /**
@@ -576,12 +582,15 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    return this.getSortedView().getPMF(this.normalizeSplitPoints(splitPoints), inclusive);
+    const points = this.normalizeSplitPoints(splitPoints);
+    return this.getSortedView().getPMF(points, inclusive);
   }
 
   private normalizeSplitPoints(splitPoints: readonly T[]): readonly T[] {
     const convert = this.queryItemConverter();
-    return convert === null ? splitPoints : Array.from(splitPoints, convert);
+    const points = convert === null ? splitPoints : Array.from(splitPoints, convert);
+    if (this.sortedView === null) checkSplitPoints(points, this.comparator, this.isFloatingPoint());
+    return points;
   }
 
   /**
