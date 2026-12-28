@@ -47,6 +47,24 @@ describe('Kolmogorov-Smirnov with KLL sketches', () => {
     expect(KolmogorovSmirnov.test(sketch1, sketch2, 0.01, numberComparator)).toBe(false);
   });
 
+  it('compares complete CDF jumps when sample sizes differ', () => {
+    const a = new KllDoublesSketch();
+    const b = new KllDoublesSketch();
+    for (let i = 0; i < 50; i++) a.update(7);
+    for (let i = 0; i < 100; i++) b.update(7);
+    expect(KolmogorovSmirnov.delta(a, b, numberComparator)).toBe(0);
+    expect(KolmogorovSmirnov.test(a, b, 0.05, numberComparator)).toBe(false);
+  });
+
+  it('preserves real differences at shared values with unequal multiplicities', () => {
+    const a = new KllDoublesSketch();
+    const b = new KllDoublesSketch();
+    for (const x of [1, 1, 2, 3]) a.update(x);
+    for (const x of [1, 2, 2, 3, 3, 3, 3, 3]) b.update(x);
+    expect(KolmogorovSmirnov.delta(a, b, numberComparator)).toBe(0.375);
+    expect(KolmogorovSmirnov.delta(b, a, numberComparator)).toBe(0.375);
+  });
+
   it('same distribution', () => {
     const [sketch1, sketch2] = sketches(200, 1, 0);
     expect(KolmogorovSmirnov.delta(sketch1, sketch2, numberComparator)).toBeLessThanOrEqual(0.02);

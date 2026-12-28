@@ -369,11 +369,15 @@ export const KolmogorovSmirnov = {
       delta = Math.max(delta, Math.abs(w1 - w2));
       const a = view1.getItem(i1);
       const b = view2.getItem(i2);
-      if (comparator(a, b) < 0) i1++;
-      else if (comparator(b, a) < 0) i2++;
+      const order = comparator(a, b);
+      if (order < 0) i1++;
+      else if (order > 0) i2++;
       else {
-        i1++;
-        i2++;
+        // Unlike the C++ entry-by-entry walk, compare only complete CDF jumps at ties.
+        do i1++;
+        while (i1 < s1 && comparator(a, view1.getItem(i1)) === 0);
+        do i2++;
+        while (i2 < s2 && comparator(b, view2.getItem(i2)) === 0);
       }
     }
     const w1 = i1 === s1 ? 1 : view1.getCumulativeWeight(i1, false) / n1;
