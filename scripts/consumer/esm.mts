@@ -10,16 +10,22 @@ import {
   UpdateThetaSketch,
   VarOptSketch,
   stringComparator,
+  type Int64Batch,
+  type Int64BatchOptions,
   type SketchInput,
 } from 'datasketches';
 
 const input: SketchInput = 'x';
 const hll = new HllSketch({ lgConfigK: 12 });
 hll.update(input);
+const ids: Int64Batch = BigInt64Array.of(9007199254740993n, 0n);
+const options: Int64BatchOptions = { validity: Uint8Array.of(1) };
+hll.updateInt64s(ids, options);
 const estimate: number = hll.getEstimate();
 
 const theta = new UpdateThetaSketch({ lgK: 12 });
 theta.update(1n);
+theta.updateInt64s(ids, options);
 const compact: CompactThetaSketch = theta.compact();
 const bytes: Uint8Array = compact.serialize();
 

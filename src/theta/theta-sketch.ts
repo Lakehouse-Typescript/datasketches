@@ -8,6 +8,7 @@ import { checkOptions } from '../common/options';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import { clz64 } from '../common/bits';
 import type { SketchInput } from '../common/hash';
+import { forEachInt64, type Int64Batch, type Int64BatchOptions } from '../common/int64-batch';
 import { computeSeedHash } from '../common/murmur3';
 import type { ResizeFactor } from '../common/resize-factor';
 import { DEFAULT_SEED, normalizeSeed, type Seed } from '../common/seed';
@@ -219,11 +220,19 @@ export class UpdateThetaSketch extends ThetaSketch {
    */
   update(value: SketchInput): void {
     const t = this.table;
-    if (!t.hashAndScreen(value)) return;
-    const hi = t.hashHi;
-    const lo = t.hashLo;
-    const slot = t.find(hi, lo);
-    if (slot < 0) t.insert(~slot, hi, lo);
+    if (t.hashAndScreen(value)) this.insertHash();
+  }
+
+  /**
+   * Updates once per valid 64-bit integer in a typed array or Arrow vector.
+   * Matches scalar bigint updates, including the full uint64 range.
+   * Use `update(view)` to hash a typed array as one binary key.
+   */
+  updateInt64s(values: Int64Batch, options?: Int64BatchOptions): void {
+    const t = this.table;
+    forEachInt64(values, options, (hi, lo) => {
+      if (t.hashAndScreenWord64(hi, lo)) this.insertHash();
+    });
   }
 
   /**
@@ -232,7 +241,11 @@ export class UpdateThetaSketch extends ThetaSketch {
    */
   updateDouble(value: number): void {
     const t = this.table;
-    if (!t.hashAndScreenDouble(value)) return;
+    if (t.hashAndScreenDouble(value)) this.insertHash();
+  }
+
+  private insertHash(): void {
+    const t = this.table;
     const hi = t.hashHi;
     const lo = t.hashLo;
     const slot = t.find(hi, lo);

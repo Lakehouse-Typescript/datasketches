@@ -42,6 +42,45 @@ console.log(distinct.getLowerBound(2), distinct.getEstimate(), distinct.getUpper
 console.log(values.getQuantile(0.5), values.getNormalizedRankError(false));
 ```
 
+## Count 64-bit IDs in Arrow batches
+
+`HllSketch`, `HllUnion` and `UpdateThetaSketch` accept an `int64` or `uint64`
+vector from [arrow-typescript](https://www.npmjs.com/package/arrow-typescript).
+Each call reads the vector's slice and skips nulls. Feed one column per record
+batch to keep memory bounded by the current batch and the sketch.
+
+```js
+import { field, schema, tableFromArrays } from 'arrow-typescript';
+import { HllSketch, UpdateThetaSketch } from 'datasketches';
+
+const orders = tableFromArrays(
+  { id: [9007199254740992n, null, 9007199254740993n, 9007199254740992n] },
+  schema([field('id', 'int64')]),
+);
+const hll = new HllSketch();
+const theta = new UpdateThetaSketch();
+for (const batch of orders.batches) {
+  const ids = batch.getChild('id');
+  if (!ids) throw new Error('Expected an id column');
+  hll.updateInt64s(ids);
+  theta.updateInt64s(ids);
+}
+console.log(Math.round(hll.getEstimate()), theta.getEstimate()); // 2 2
+```
+
+For a `BigInt64Array` or `BigUint64Array`, pass the view directly to
+`updateInt64s(values)`. Add `{ validity, bitOffset }` to share an Arrow bitmap
+with a sliced view. The first element uses bit `bitOffset` (default zero),
+counting from the least significant bit of the first byte. A set bit includes
+the ID. Use `update(view)` when the entire view represents one binary key.
+
+Batch updates hash the same 64 bits as scalar `bigint` updates. For example,
+`18446744073709551615n` and `-1n` have the same bit pattern and count as one
+key. Use a consistent signedness across partitions. Send
+`hll.serializeCompact()` or `theta.compact().serialize()` to combine sketches
+in another process. Run `node bench/int64-batches.mjs` after building to
+compare scalar and batch throughput and verify identical bytes.
+
 ## Read a sketch inside a larger buffer
 
 `new ByteReader(bytes, offset, length)` sets a byte window. Positions are

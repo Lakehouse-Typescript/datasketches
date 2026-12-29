@@ -7,7 +7,8 @@
 import { formatDouble } from '../common/format';
 import { SketchFormatError } from '../common/byte-io';
 import { hashDouble, hashValue, type SketchInput } from '../common/hash';
-import { newHashWords } from '../common/murmur3';
+import { forEachInt64, type Int64Batch, type Int64BatchOptions } from '../common/int64-batch';
+import { murmurHash3Word64, newHashWords } from '../common/murmur3';
 import { DEFAULT_SEED, seedToHiLo } from '../common/seed';
 import { CouponHashSet, CouponList } from './coupon-list';
 import { Hll4Array, HllArray, hll4ArrBytes, hll6ArrBytes, hll8ArrBytes } from './hll-array';
@@ -145,6 +146,18 @@ export class HllSketch {
   update(value: SketchInput): void {
     if (!hashValue(value, SEED_HI, SEED_LO, hashWords)) return;
     this.couponUpdate(couponOf(hashWords));
+  }
+
+  /**
+   * Updates once per valid 64-bit integer in a typed array or Arrow vector.
+   * Matches scalar bigint updates, including the full uint64 range.
+   * Use `update(view)` to hash a typed array as one binary key.
+   */
+  updateInt64s(values: Int64Batch, options?: Int64BatchOptions): void {
+    forEachInt64(values, options, (hi, lo) => {
+      murmurHash3Word64(hi, lo, SEED_HI, SEED_LO, hashWords);
+      this.couponUpdate(couponOf(hashWords));
+    });
   }
 
   /**

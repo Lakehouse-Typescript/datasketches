@@ -5,6 +5,7 @@
  */
 
 import type { SketchInput } from '../common/hash';
+import type { Int64Batch, Int64BatchOptions } from '../common/int64-batch';
 import { CouponList } from './coupon-list';
 import { Hll8Array, HllArray } from './hll-array';
 import { HllSketch } from './hll-sketch';
@@ -55,6 +56,11 @@ export class HllUnion {
     } else {
       this.gadget.update(input);
     }
+  }
+
+  /** Adds the valid 64-bit keys of a typed array or Arrow vector (see {@link HllSketch.updateInt64s}). */
+  updateInt64s(values: Int64Batch, options?: Int64BatchOptions): void {
+    this.gadget.updateInt64s(values, options);
   }
 
   /** Presents a number to the union as a double (see {@link HllSketch.updateDouble}). */

@@ -1,6 +1,6 @@
-# DataSketches — Streaming statistics in TypeScript
+# DataSketches
 
-Estimate distinct counts, quantiles and frequent items with Apache DataSketches algorithms. Combine samples from separate streams and share serialized sketches with Java, C++ and Python applications.
+Estimate how many people visited a site, the median response time or which items appeared most often. DataSketches keeps a compact summary of each stream in TypeScript. You can combine summaries and share them with Apache DataSketches applications in Java, C++ and Python.
 
 Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
@@ -10,9 +10,7 @@ Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketche
 npm install datasketches
 ```
 
-Save this as `example.mjs` and run `node example.mjs`. Each ID appears twice.
-Look for an estimate close to 100,000 distinct IDs across 200,000 updates.
-The lower and upper bounds describe the uncertainty at two standard deviations.
+Count distinct users with a HyperLogLog sketch. Each of 100,000 users appears twice in the stream, for 200,000 updates in all. Save this as `example.mjs` and run `node example.mjs`.
 
 ```js
 import { HllSketch } from 'datasketches';
@@ -30,10 +28,12 @@ console.log({
 });
 ```
 
-For another process or language, send the bytes from `sketch.serializeCompact()`.
-In TypeScript, `HllSketch.deserialize(bytes)` restores the sketch for further updates.
-Use the same input representation in each language, especially for integers and doubles.
+You’ll get an estimate of about `99,760` distinct IDs, close to the actual count of `100,000`. `lower` and `upper` give the bounds at two standard deviations.
 
-[Combine samples](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#combine-reservoirs-of-different-sizes) · [Estimate a median](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#count-distinct-ids-and-estimate-the-median)
+### Share a sketch
+
+Send the bytes from `sketch.serializeCompact()` to another process. In TypeScript, call `HllSketch.deserialize(bytes)` to pick up where you left off. When sharing sketches across languages, represent each input the same way, especially integers and doubles.
+
+[Count 64-bit Arrow IDs](GUIDE.md#count-64-bit-ids-in-arrow-batches) · [Combine samples](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#combine-reservoirs-of-different-sizes) · [Estimate a median](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#count-distinct-ids-and-estimate-the-median)
 
 [Examples](docs/guide.md) · [Compatibility](docs/COMPATIBILITY.md) · [Buffers and development](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Contributing](CONTRIBUTING.md)
