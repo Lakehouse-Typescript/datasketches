@@ -93,10 +93,7 @@ floating-point NaNs. Slices retain their original bitmap offsets.
 import { field, schema, tableFromArrays } from 'arrow-typescript';
 import { KllIntsSketch } from 'datasketches';
 
-const trips = tableFromArrays(
-  { seconds: [30, null, 60, 90] },
-  schema([field('seconds', 'int32')]),
-);
+const trips = tableFromArrays({ seconds: [30, null, 60, 90] }, schema([field('seconds', 'int32')]));
 const durations = new KllIntsSketch();
 for (const batch of trips.batches) {
   const column = batch.getChild('seconds');
