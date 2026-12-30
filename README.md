@@ -2,7 +2,7 @@
 
 Estimate how many people visited a site, the median response time or which items appeared most often. DataSketches keeps a compact summary of each stream in TypeScript. You can combine summaries and share them with Apache DataSketches applications in Java, C++ and Python.
 
-Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Next step](#summarize-a-batch-of-predictions) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 
@@ -35,5 +35,9 @@ You’ll get an estimate of about `99,760` distinct IDs, close to the actual cou
 Send the bytes from `sketch.serializeCompact()` to another process. In TypeScript, call `HllSketch.deserialize(bytes)` to pick up where you left off. When sharing sketches across languages, represent each input the same way, especially integers and doubles.
 
 [Count 64-bit Arrow IDs](GUIDE.md#count-64-bit-ids-in-arrow-batches) · [Combine samples](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#combine-reservoirs-of-different-sizes) · [Estimate a median](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md#count-distinct-ids-and-estimate-the-median)
+
+## Summarize a batch of predictions
+
+The [columnar training example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/independent-packages.md#train-on-columns) feeds model predictions into a KLL sketch. Compare the minimum, median and maximum with the predictions from the plain-array model.
 
 [Examples](docs/guide.md) · [Compatibility](docs/COMPATIBILITY.md) · [Buffers and development](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Contributing](CONTRIBUTING.md)
