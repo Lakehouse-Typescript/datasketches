@@ -81,6 +81,34 @@ key. Use a consistent signedness across partitions. Send
 in another process. Run `node bench/int64-batches.mjs` after building to
 compare scalar and batch throughput and verify identical bytes.
 
+## Read numeric Arrow columns into KLL
+
+Use `updateBatch` with a record batch column or a typed array of the same
+physical type. `KllIntsSketch` takes `int32` or `Int32Array`, `KllFloatsSketch`
+takes `float32` or `Float32Array`, and `KllDoublesSketch` takes `float64` or
+`Float64Array`. The sketch processes values in row order and skips nulls and
+floating-point NaNs. Slices retain their original bitmap offsets.
+
+```js
+import { field, schema, tableFromArrays } from 'arrow-typescript';
+import { KllIntsSketch } from 'datasketches';
+
+const trips = tableFromArrays(
+  { seconds: [30, null, 60, 90] },
+  schema([field('seconds', 'int32')]),
+);
+const durations = new KllIntsSketch();
+for (const batch of trips.batches) {
+  const column = batch.getChild('seconds');
+  if (column) durations.updateBatch(column);
+}
+console.log(durations.getN(), durations.getQuantile(0.5)); // 3, 60
+```
+
+For a typed array, supply `{ validity, bitOffset }` to select valid rows
+using the same bit order as `updateInt64s`. Arrow vectors carry their own bitmap.
+Use a seeded random source to reproduce the compaction choices of a scalar loop.
+
 ## Read a sketch inside a larger buffer
 
 `new ByteReader(bytes, offset, length)` sets a byte window. Positions are

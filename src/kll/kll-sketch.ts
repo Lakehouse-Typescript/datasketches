@@ -6,6 +6,13 @@
  * KllDoublesSketch / KllLongsSketch / KllItemsSketch (compact form).
  */
 
+import {
+  arrayValidity,
+  columnSlice,
+  NATIVE_LE,
+  type ArrowNumericVector,
+  type NumericBatchOptions,
+} from '../common/column-batch';
 import { crPow } from '../common/cr-math';
 import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
@@ -192,6 +199,58 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
       for (let i = 0; i < weight; i++) this.insertLevelZero(v);
     } else {
       this.merge(this.createWeighted(v, weight));
+    }
+  }
+
+  /** @internal */
+  protected updateNumbers(
+    this: KllSketchBase<number>,
+    values: Int32Array | Float32Array | Float64Array | ArrowNumericVector,
+    type: 'int32' | 'float32' | 'float64',
+    options: NumericBatchOptions | undefined,
+  ): void {
+    const ArrayType = type === 'int32' ? Int32Array : type === 'float32' ? Float32Array : Float64Array;
+    const width = ArrayType.BYTES_PER_ELEMENT;
+    let validity: Uint8Array | undefined;
+    let bitOffset: number;
+    let items: Int32Array | Float32Array | Float64Array | undefined;
+    let data: DataView | undefined;
+    if (ArrayBuffer.isView(values)) {
+      if (!(values instanceof ArrayType))
+        throw new TypeError(`expected a ${ArrayType.name} or ${type} Arrow vector`);
+      ({ validity, bitOffset } = arrayValidity(values.length, options, 'updateBatch'));
+      items = values;
+    } else {
+      if (!values || values.type !== type)
+        throw new TypeError(`expected a ${ArrayType.name} or ${type} Arrow vector`);
+      ({ data, validity, bitOffset } = columnSlice(values, width, options));
+      if (NATIVE_LE && data.byteOffset % width === 0) {
+        const { buffer, byteOffset } = data;
+        if (type === 'int32') items = new Int32Array(buffer, byteOffset, values.length);
+        else if (type === 'float32') items = new Float32Array(buffer, byteOffset, values.length);
+        else items = new Float64Array(buffer, byteOffset, values.length);
+      }
+    }
+    const length = values.length;
+    const value = (i: number): number => {
+      const bit = bitOffset + i;
+      if (validity !== undefined && !(validity[Math.floor(bit / 8)]! & (1 << (bit & 7)))) return NaN;
+      if (items) return items[i]!;
+      if (type === 'int32') return data!.getInt32(i * 4, true);
+      return type === 'float32' ? data!.getFloat32(i * 4, true) : data!.getFloat64(i * 8, true);
+    };
+    // Close to the stream limit, count accepted values before modifying the sketch.
+    if (length > Number.MAX_SAFE_INTEGER - this.n) {
+      let count = 0;
+      for (let i = 0; i < length; i++) if (!Number.isNaN(value(i))) count++;
+      this.checkNIncrease(count);
+    }
+    for (let i = 0; i < length; i++) {
+      const item = value(i);
+      if (item !== item) continue;
+      this.resetSortedView();
+      this.updateMinMax(item);
+      this.insertLevelZero(item);
     }
   }
 

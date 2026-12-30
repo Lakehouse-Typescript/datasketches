@@ -2,6 +2,7 @@ export { DEFAULT_SEED, type Seed } from './seed';
 export { murmurHash3, computeSeedHash, type Hash128 } from './murmur3';
 export { xxHash64 } from './xxhash64';
 export { type SketchInput } from './hash';
+export type { ArrowNumericVector, NumericBatchOptions } from './column-batch';
 export type { Int64Batch, Int64BatchOptions } from './int64-batch';
 export { ByteReader, ByteWriter, SketchFormatError } from './byte-io';
 export {

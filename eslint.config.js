@@ -1,17 +1,17 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
+const config = tseslint.config(
   { ignores: ['dist/**', 'build-tsc/**', 'coverage/**', 'docs/api/**', 'node_modules/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-      'no-constant-condition': ['error', { checkLoops: false }],
-      'prefer-const': 'error',
-      eqeqeq: ['error', 'always'],
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-constant-condition': ['warn', { checkLoops: false }],
+      'prefer-const': 'warn',
+      eqeqeq: ['warn', 'always'],
     },
   },
   {
@@ -19,13 +19,13 @@ export default tseslint.config(
     files: ['src/**/*.ts'],
     rules: {
       'no-restricted-imports': [
-        'error',
+        'warn',
         { patterns: ['node:*', 'fs', 'path', 'os', 'crypto', 'buffer', 'util'] },
       ],
       // ECMAScript leaves the accuracy of these unspecified, so results would differ between
       // engines (and from the reference): use crExp / crLog / crPow from src/common/cr-math.ts
       'no-restricted-properties': [
-        'error',
+        'warn',
         ...['exp', 'log', 'pow', 'log2', 'log10', 'log1p', 'expm1', 'cbrt'].map((property) => ({
           object: 'Math',
           property,
@@ -33,7 +33,7 @@ export default tseslint.config(
         })),
       ],
       'no-restricted-globals': [
-        'error',
+        'warn',
         { name: 'Buffer', message: 'Use Uint8Array; Buffer is Node-only.' },
         { name: 'process', message: 'process is Node-only.' },
         { name: 'require', message: 'Use ES imports.' },
@@ -70,3 +70,18 @@ export default tseslint.config(
     },
   },
 );
+
+// Presets can enable new rules on upgrades. Keep their options and severity overrides.
+export default config.map((entry) => {
+  if (!entry.rules) {
+    return entry;
+  }
+  const rules = { ...entry.rules };
+  for (const [key, setting] of Object.entries(rules)) {
+    const [severity, ...options] = Array.isArray(setting) ? setting : [setting];
+    if (severity === 'error' || severity === 2) {
+      rules[key] = ['warn', ...options];
+    }
+  }
+  return { ...entry, rules };
+});

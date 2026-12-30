@@ -6,6 +6,7 @@
  * Ported from datasketches-cpp kll/include/kll_sketch_impl.hpp.
  */
 
+import type { ArrowNumericVector, NumericBatchOptions } from '../common/column-batch';
 import { checkOptions } from '../common/options';
 import { numberComparator } from '../common/comparator';
 import { defaultRandom, type RandomSource } from '../common/random';
@@ -45,6 +46,11 @@ export class KllDoublesSketch extends KllSketchBase<number> {
    */
   constructor(options: KllNumericSketchOptions = {}) {
     super(options.k ?? KLL_DEFAULT_K, numberComparator, options.random ?? defaultRandom, float64ItemOps);
+  }
+
+  /** Incorporates a Float64Array or float64 Arrow vector in row order, skipping nulls and NaNs. */
+  updateBatch(values: Float64Array | ArrowNumericVector, options?: NumericBatchOptions): void {
+    this.updateNumbers(values, 'float64', options);
   }
 
   /** @internal */
@@ -94,6 +100,11 @@ export class KllFloatsSketch extends KllSketchBase<number> {
     super(options.k ?? KLL_DEFAULT_K, numberComparator, options.random ?? defaultRandom, float32ItemOps);
   }
 
+  /** Incorporates a Float32Array or float32 Arrow vector in row order, skipping nulls and NaNs. */
+  updateBatch(values: Float32Array | ArrowNumericVector, options?: NumericBatchOptions): void {
+    this.updateNumbers(values, 'float32', options);
+  }
+
   /** @internal */
   protected override createEmpty(k: number): KllFloatsSketch {
     return new KllFloatsSketch({ k, random: this.random });
@@ -138,6 +149,11 @@ export class KllIntsSketch extends KllSketchBase<number> {
    */
   constructor(options: KllNumericSketchOptions = {}) {
     super(options.k ?? KLL_DEFAULT_K, numberComparator, options.random ?? defaultRandom, int32ItemOps);
+  }
+
+  /** Incorporates a Int32Array or int32 Arrow vector in row order, skipping nulls. */
+  updateBatch(values: Int32Array | ArrowNumericVector, options?: NumericBatchOptions): void {
+    this.updateNumbers(values, 'int32', options);
   }
 
   /** @internal */
