@@ -6,6 +6,48 @@
 
 const RUN = 16;
 
+// Two compressed digests contribute at most two sorted runs. Check the actual
+// order so buffered updates can use the same path or fall back on a second drop.
+function mergeOrderedRuns(
+  means: Float64Array,
+  weights: Float64Array,
+  n: number,
+  tmpMeans: Float64Array,
+  tmpWeights: Float64Array,
+): boolean {
+  let mid = 0;
+  for (let i = 1; i < n; i++) {
+    if (means[i]! < means[i - 1]!) {
+      if (mid !== 0) {
+        return false;
+      }
+      mid = i;
+    }
+  }
+  if (mid === 0) {
+    return true;
+  }
+
+  // Save just the left run. Until it is exhausted the output stays behind
+  // the unread right run. On ties the left centroid must come first.
+  for (let i = 0; i < mid; i++) {
+    tmpMeans[i] = means[i]!;
+    tmpWeights[i] = weights[i]!;
+  }
+  let left = 0;
+  let right = mid;
+  for (let out = 0; left < mid; out++) {
+    if (right < n && means[right]! < tmpMeans[left]!) {
+      means[out] = means[right]!;
+      weights[out] = weights[right++]!;
+    } else {
+      means[out] = tmpMeans[left]!;
+      weights[out] = tmpWeights[left++]!;
+    }
+  }
+  return true;
+}
+
 /**
  * Sorts `means[0, n)` ascending (comparing with `<`), permuting `weights` alongside, keeping the
  * original order of equal means. `tmpMeans` / `tmpWeights` are scratch arrays of length >= n.
@@ -18,12 +60,17 @@ export function stableSortByMean(
   tmpMeans: Float64Array,
   tmpWeights: Float64Array,
 ): void {
+  if (n > RUN && mergeOrderedRuns(means, weights, n, tmpMeans, tmpWeights)) {
+    return;
+  }
   // insertion sort of short runs (stable: only strictly smaller items move left)
   for (let lo = 0; lo < n; lo += RUN) {
     const hi = Math.min(lo + RUN, n);
     for (let i = lo + 1; i < hi; i++) {
       const m = means[i]!;
-      if (!(m < means[i - 1]!)) continue;
+      if (!(m < means[i - 1]!)) {
+        continue;
+      }
       const w = weights[i]!;
       let j = i - 1;
       while (j >= lo && m < means[j]!) {
@@ -35,7 +82,9 @@ export function stableSortByMean(
       weights[j + 1] = w;
     }
   }
-  if (n <= RUN) return;
+  if (n <= RUN) {
+    return;
+  }
   // bottom-up merges, alternating between the arrays and the scratch
   let srcM = means;
   let srcW = weights;
