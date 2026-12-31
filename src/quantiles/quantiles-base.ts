@@ -546,6 +546,19 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
   }
 
   /**
+   * Approximate normalized ranks in input order. Returns a plain number array even for typed arrays.
+   * @throws Error if the sketch is empty
+   */
+  getRanks(items: ArrayLike<T>, inclusive = true): number[] {
+    if (this.n === 0) {
+      throw new Error(EMPTY_MESSAGE);
+    }
+    return QuantilesSortedView.ranksFromView(items, inclusive, this.queryItemConverter(), () =>
+      this.getSortedView(),
+    );
+  }
+
+  /**
    * Returns an approximation to the item at the given normalized rank of the hypothetical
    * sorted stream.
    * @param rank - normalized rank in [0, 1]

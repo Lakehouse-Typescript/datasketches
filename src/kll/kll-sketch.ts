@@ -21,7 +21,6 @@ import {
   cdfToPmf,
   checkRank,
   checkRanks,
-  mapRanks,
   normalizeSplitPoints,
   QuantilesSortedView,
   type KolmogorovSmirnovSketch,
@@ -369,10 +368,9 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
    */
   getRanks(items: ArrayLike<T>, inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return mapRanks(items, (item) => {
-      const value = this.ops.normalizeQuery(item);
-      return this.setupSortedView().getRankForNormalizedItem(value, inclusive);
-    });
+    return QuantilesSortedView.ranksFromView(items, inclusive, this.ops.normalizeQuery, () =>
+      this.setupSortedView(),
+    );
   }
 
   /**

@@ -103,9 +103,11 @@ console.log(durations.getN(), durations.getQuantile(0.5)); // 3, 60
 console.log(durations.getRanks(Int32Array.of(60, 30, 60))); // [2/3, 1/3, 2/3]
 ```
 
-KLL and REQ accept typed arrays in `getRanks`. The result is a plain
+KLL, REQ, classic Quantiles and their sorted views accept typed arrays in `getRanks`. The result is a plain
 `number[]` so fractional ranks keep their precision even for integer inputs.
-Queries keep their input order and can repeat.
+Queries keep their input order and can repeat. For large batches, supplying
+values in comparator order lets the sketch scan its sorted view once.
+Pass `false` as the second argument to count only values strictly below each query.
 
 When calling `updateBatch` with a typed array, supply `{ validity, bitOffset }`
 to select valid rows using the same bit order as `updateInt64s`. Arrow vectors carry their own bitmap.

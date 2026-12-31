@@ -153,6 +153,8 @@ describe('classic Quantiles reference fixtures', () => {
       expect(view.getCumulativeWeights()).toEqual(e.viewCumWeights);
       expect(e.rankPoints!.map((x) => sk.getRank(x, true))).toEqual(e.ranksIncl);
       expect(e.rankPoints!.map((x) => sk.getRank(x, false))).toEqual(e.ranksExcl);
+      expect(sk.getRanks(e.rankPoints!)).toEqual(e.ranksIncl);
+      expect(sk.getRanks(e.rankPoints!, false)).toEqual(e.ranksExcl);
       expect(sk.getQuantiles(e.fractions!, true)).toEqual(e.quantilesIncl);
       expect(sk.getQuantiles(e.fractions!, false)).toEqual(e.quantilesExcl);
       expect(sk.getCDF(e.splitPoints!, true)).toEqual(e.cdfIncl);

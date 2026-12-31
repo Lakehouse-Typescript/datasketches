@@ -290,10 +290,9 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
     if (this.sortedView === null && items.length < this.numRetained) {
       return mapRanks(items, (item) => this.getRank(item, inclusive));
     }
-    return mapRanks(items, (item) => {
-      const value = this.ops.normalizeQuery(item);
-      return this.setupSortedView().getRankForNormalizedItem(value, inclusive);
-    });
+    return QuantilesSortedView.ranksFromView(items, inclusive, this.ops.normalizeQuery, () =>
+      this.setupSortedView(),
+    );
   }
 
   /**

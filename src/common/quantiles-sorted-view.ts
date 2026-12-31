@@ -28,13 +28,13 @@ function rankCount(queries: ArrayLike<unknown>): number {
 }
 
 /** Preserve array holes without letting TypedArray.map coerce fractional ranks. @internal */
-export function mapRanks<T>(items: ArrayLike<T>, rank: (item: T) => number): number[] {
+export function mapRanks<T>(items: ArrayLike<T>, rank: (item: T, length: number) => number): number[] {
   const length = rankCount(items);
   const ranks = new Array<number>(length);
   const array = Array.isArray(items);
   for (let i = 0; i < length; i++) {
     if (array && !(i in items)) continue;
-    ranks[i] = rank(items[i]!);
+    ranks[i] = rank(items[i]!, length);
   }
   return ranks;
 }
@@ -263,6 +263,50 @@ export class QuantilesSortedView<T> {
     const idx = inclusive ? this.upperBoundItem(item) : this.lowerBoundItem(item);
     if (idx === 0) return 0;
     return this.weights[idx - 1]! / this.totalWeight;
+  }
+
+  /** Normalized ranks in input order. Repeated items and typed arrays are supported. */
+  getRanks(items: ArrayLike<T>, inclusive = true): number[] {
+    if (this.items.length === 0) {
+      throw new Error(EMPTY_MESSAGE);
+    }
+    return QuantilesSortedView.ranksFromView(items, inclusive, this.normalizeQuery, () => this);
+  }
+
+  /** @internal Defer sorting until the first query item has been normalized. */
+  static ranksFromView<T>(
+    items: ArrayLike<T>,
+    inclusive: boolean,
+    normalize: ((item: T) => T) | null,
+    getView: () => QuantilesSortedView<T>,
+  ): number[] {
+    let view: QuantilesSortedView<T> | undefined;
+    let cursor = 0;
+    let scan = false;
+    return mapRanks(items, (item, length) => {
+      const value = normalize === null ? item : normalize(item);
+      if (view === undefined) {
+        view = getView();
+        scan = length >= 16 && length * 2 >= view.items.length;
+      }
+      // The cursor counts included items. If the last one no longer qualifies,
+      // the rank went backwards. Use binary searches for the rest of the batch.
+      if (scan && cursor > 0 && !view.included(cursor - 1, value, inclusive)) {
+        scan = false;
+      }
+      if (!scan) {
+        return view.getRankForNormalizedItem(value, inclusive);
+      }
+      while (cursor < view.items.length && view.included(cursor, value, inclusive)) {
+        cursor++;
+      }
+      return cursor === 0 ? 0 : view.weights[cursor - 1]! / view.totalWeight;
+    });
+  }
+
+  private included(index: number, item: T, inclusive: boolean): boolean {
+    const retained = this.items[index]!;
+    return inclusive ? !(this.comparator(item, retained) < 0) : this.comparator(retained, item) < 0;
   }
 
   /** Quantile (item) at the given normalized rank in [0, 1]. */

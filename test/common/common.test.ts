@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KllDoublesSketch, KllFloatsSketch, KllIntsSketch } from '../../src/kll/index';
-import { QuantilesDoublesSketch, QuantilesFloatsSketch } from '../../src/quantiles/index';
+import { QuantilesDoublesSketch, QuantilesFloatsSketch, QuantilesSketch } from '../../src/quantiles/index';
 import { ReqFloatsSketch, ReqIntsSketch } from '../../src/req/index';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
@@ -275,7 +275,7 @@ describe('QuantilesSortedView', () => {
   });
 
   it('keeps fractional ranks in plain arrays for typed queries', () => {
-    for (const sketch of [new KllIntsSketch(), new ReqIntsSketch()]) {
+    for (const sketch of [new KllIntsSketch(), new ReqIntsSketch(), new QuantilesDoublesSketch()]) {
       const items = Int32Array.of(99, 20, 10, 20, 30, 0, 99).subarray(1, 6);
       expect(() => sketch.getRanks(items)).toThrow(/empty/);
       for (const n of [10, 20, 30]) sketch.update(n);
@@ -301,21 +301,65 @@ describe('QuantilesSortedView', () => {
 
   it('matches scalar ranks before and after updates for compacted float sketches', () => {
     const probes = Float64Array.from({ length: 1024 }, (_, i) => ((i * 17) % 103) + 1e-8);
+    const ordered = probes.slice().sort();
     for (const sketch of [
       new KllFloatsSketch({ random: new Xoshiro128Random(1) }),
       new ReqFloatsSketch({ random: new Xoshiro128Random(2) }),
       new ReqFloatsSketch({ hra: false, random: new Xoshiro128Random(3) }),
+      new QuantilesFloatsSketch({ random: new Xoshiro128Random(4) }),
     ]) {
       for (let i = 0; i < 5000; i++) sketch.update(i % 101);
       for (const inclusive of [true, false]) {
-        expect(sketch.getRanks(probes, inclusive)).toStrictEqual(
-          Array.from(probes, (item) => sketch.getRank(item, inclusive)),
-        );
+        for (const items of [ordered, probes]) {
+          expect(sketch.getRanks(items, inclusive)).toStrictEqual(
+            Array.from(items, (item) => sketch.getRank(item, inclusive)),
+          );
+        }
         sketch.update(0);
         expect(sketch.getRanks([1, 1, 0], inclusive)).toEqual(
           [1, 1, 0].map((item) => sketch.getRank(item, inclusive)),
         );
       }
+    }
+  });
+
+  it('scans dense rank queries in comparator order with a linear comparison count', () => {
+    let comparisons = 0;
+    const sketch = new QuantilesSketch<number>({
+      comparator: (a, b) => {
+        comparisons++;
+        return b - a;
+      },
+    });
+    for (let i = 0; i < 128; i++) {
+      sketch.update(i >> 1);
+    }
+    const queries = Int32Array.from({ length: 256 }, (_, i) => 64 - (i >> 2));
+    for (const inclusive of [true, false]) {
+      const expected = Array.from(queries, (q) => sketch.getRank(q, inclusive));
+      comparisons = 0;
+      expect(sketch.getRanks(queries, inclusive)).toEqual(expected);
+      expect(comparisons).toBeLessThanOrEqual(sketch.getNumRetained() + 2 * queries.length);
+    }
+  });
+
+  it('handles sparse queries, weighted ties and a late reversal without rereading values', () => {
+    const v = view([1, 2, 2, 5, 9], [1, 2, 3, 5, 2]);
+    const probes = Array.from({ length: 32 }, (_, i) => Math.floor(i / 3));
+    delete probes[7];
+    probes.push(2, 5, 0, 9);
+    for (const inclusive of [true, false]) {
+      const reads: number[] = [];
+      const items = new Proxy(probes, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && key !== 'length') {
+            reads.push(Number(key));
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      expect(v.getRanks(items, inclusive)).toStrictEqual(probes.map((q) => v.getRank(q, inclusive)));
+      expect(reads).toEqual(Object.keys(probes).map(Number));
     }
   });
 
@@ -377,6 +421,9 @@ describe('QuantilesSortedView', () => {
         for (const query of [sorted, sketch]) {
           expect(query.getRank(0.1)).toBe(0.5);
           expect(query.getRank(0.7, false)).toBe(0.5);
+          expect(query.getRanks([0.1, 0.7])).toEqual([0.5, 1]);
+          expect(query.getRanks([0.1, 0.7], false)).toEqual([0, 0.5]);
+          expect(query.getRanks(new Float64Array(32).fill(0.1))).toEqual(new Array(32).fill(0.5));
           expect(query.getCDF([0.1])).toEqual([0.5, 1]);
           expect(query.getPMF([0.7], false)).toEqual([0.5, 0.5]);
           expect(query.getCDF([0.1, 0.7])).toEqual([0.5, 1, 1]);
@@ -429,6 +476,7 @@ describe('QuantilesSortedView', () => {
     const v = new QuantilesSortedView<number>(numberComparator);
     v.convertToCumulative();
     expect(() => v.getRank(1)).toThrow();
+    expect(() => v.getRanks([])).toThrow(/empty/);
     expect(() => v.getQuantile(0.5)).toThrow();
   });
 });

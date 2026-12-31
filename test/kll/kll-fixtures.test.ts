@@ -138,6 +138,8 @@ function checkQueries(sketch: KllSketchBase<Item>, c: Case): void {
   const probes = c.probes!;
   expect(probes.map((p) => sketch.getRank(p))).toEqual(c.ranks_inclusive);
   expect(probes.map((p) => sketch.getRank(p, false))).toEqual(c.ranks_exclusive);
+  expect(sketch.getRanks(probes)).toEqual(c.ranks_inclusive);
+  expect(sketch.getRanks(probes, false)).toEqual(c.ranks_exclusive);
   expect(c.quantile_ranks!.map((r) => sketch.getQuantile(r))).toEqual(c.quantiles_inclusive);
   expect(c.quantile_ranks!.map((r) => sketch.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
   expect(sketch.getQuantiles(c.quantile_ranks!)).toEqual(c.quantiles_inclusive);
