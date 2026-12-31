@@ -324,11 +324,17 @@ export class ByteReader {
    * @throws SketchFormatError if the value is not a safe integer
    */
   i64n(what = 'i64'): number {
-    const v = this.i64();
-    if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER)) {
-      throw new SketchFormatError(`${what} value is not a safe integer: ${v}`);
+    this.need(8, 'i64');
+    const at = this.pos;
+    this.pos += 8;
+    const lo = this.view.getUint32(at, true);
+    const hi = this.view.getInt32(at + 4, true);
+    const value = hi * 4294967296 + lo;
+    if (!Number.isSafeInteger(value)) {
+      // Only the error message needs all 64 bits.
+      throw new SketchFormatError(`${what} value is not a safe integer: ${this.view.getBigInt64(at, true)}`);
     }
-    return Number(v);
+    return value;
   }
 
   /** Reads a 32-bit IEEE-754 float. */

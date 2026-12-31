@@ -189,14 +189,6 @@ export class ReversePurgeLongHashMap {
     return probe;
   }
 
-  /** Active indices in index order (Java `getActiveKeys` / `getActiveValues` order). */
-  linearIndices(): Uint32Array {
-    const out = new Uint32Array(this.numActive);
-    let j = 0;
-    for (let i = 0; i < this.states.length; i++) if (this.states[i]! > 0) out[j++] = i;
-    return out;
-  }
-
   /** Visits active slots in Java order, taking golden-ratio strides from index 0. */
   forEachActiveIndex(visit: (index: number) => void): void {
     const states = this.states;

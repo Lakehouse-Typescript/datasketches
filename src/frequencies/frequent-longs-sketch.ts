@@ -5,7 +5,7 @@
  * same as C++ `frequent_items_sketch<int64_t>`.
  */
 
-import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
+import { ByteReader, SketchFormatError } from '../common/byte-io';
 import { checkedWeightSum } from '../common/weight';
 import { FrequentItemsErrorType, type FrequentItemsRow } from './frequent-items-sketch';
 import { parseIntToken, ReversePurgeLongHashMap } from './reverse-purge-long-hash-map';
@@ -19,6 +19,12 @@ const LG_MAX_MAP_SIZE = 30;
 const SAMPLE_SIZE = 1024;
 const STR_PREAMBLE_TOKENS = 6;
 const TWO_POW_32 = 4294967296;
+
+/** Writes a safe integer as a little-endian Java long without allocating a bigint. */
+function writeLong(view: DataView, at: number, value: number): void {
+  view.setUint32(at, value, true);
+  view.setInt32(at + 4, Math.floor(value / TWO_POW_32), true);
+}
 
 // item conversion registers
 let itemHi = 0;
@@ -322,24 +328,38 @@ export class FrequentLongsSketch {
    */
   serialize(): Uint8Array {
     const empty = this.isEmpty();
+    const out = new Uint8Array(this.getSerializedSizeBytes());
+    out[0] = empty ? 1 : MAX_PRE_LONGS;
+    out[1] = SER_VER;
+    out[2] = FAMILY_ID;
+    out[3] = this.lgMaxMapSize;
+    out[4] = this.hashMap.getLgLength();
+    out[5] = empty ? EMPTY_FLAG_MASK : 0;
+    if (empty) {
+      return out;
+    }
+
+    const view = new DataView(out.buffer);
     const n = this.getNumActiveItems();
-    const w = new ByteWriter(empty ? 8 : (MAX_PRE_LONGS + 2 * n) * 8);
-    w.u8(empty ? 1 : MAX_PRE_LONGS);
-    w.u8(SER_VER);
-    w.u8(FAMILY_ID);
-    w.u8(this.lgMaxMapSize);
-    w.u8(this.hashMap.getLgLength());
-    w.u8(empty ? EMPTY_FLAG_MASK : 0);
-    w.u16(0);
-    if (empty) return w.toBytes();
-    w.u32(n).u32(0);
-    w.i64n(this.streamWeight);
-    w.i64n(this.offset);
+    view.setUint32(8, n, true);
+    writeLong(view, 16, this.streamWeight);
+    writeLong(view, 24, this.offset);
+
+    // Java stores all counts before all keys, both in linear map order.
     const m = this.hashMap;
-    const indices = m.linearIndices();
-    for (const i of indices) w.i64n(m.valueAt(i));
-    for (const i of indices) w.u32(m.keyLoAt(i)).u32(m.keyHiAt(i));
-    return w.toBytes();
+    let countPos = MAX_PRE_LONGS * 8;
+    let keyPos = countPos + n * 8;
+    for (let i = 0; i < m.getLength() && keyPos < out.length; i++) {
+      if (!m.isActive(i)) {
+        continue;
+      }
+      writeLong(view, countPos, m.valueAt(i));
+      view.setUint32(keyPos, m.keyLoAt(i), true);
+      view.setUint32(keyPos + 4, m.keyHiAt(i), true);
+      countPos += 8;
+      keyPos += 8;
+    }
+    return out;
   }
 
   /**
@@ -396,17 +416,22 @@ export class FrequentLongsSketch {
     }
     const lgStart = checkMapSizes(lgCurMapSize, activeItems);
     r.need(16 * activeItems, 'counts and items');
-    const counts = new Float64Array(activeItems);
-    for (let i = 0; i < activeItems; i++) counts[i] = r.i64n('count');
+    const keys = new ByteReader(bytes, r.position + 8 * activeItems, 8 * activeItems);
     const sketch = new FrequentLongsSketch({ lgMaxMapSize, lgStartMapSize: lgStart });
     sketch.offset = offset;
-    for (let i = 0; i < activeItems; i++) {
-      const lo = r.u32();
-      const hi = r.u32();
-      const c = counts[i]!;
-      if (c < 0) throw new SketchFormatError('Possible Corruption: Count may not be negative');
-      if (c !== 0) insertOrReject(() => sketch.updateWords(hi, lo, c));
-    }
+    insertOrReject(() => {
+      for (let i = 0; i < activeItems; i++) {
+        const c = r.i64n('count');
+        const lo = keys.u32();
+        const hi = keys.u32();
+        if (c < 0) {
+          throw new SketchFormatError('Possible Corruption: Count may not be negative');
+        }
+        if (c !== 0) {
+          sketch.updateWords(hi, lo, c);
+        }
+      }
+    });
     sketch.streamWeight = streamWeight;
     return sketch;
   }

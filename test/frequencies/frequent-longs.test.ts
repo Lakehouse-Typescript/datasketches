@@ -150,6 +150,35 @@ describe('FrequentLongsSketch', () => {
     expect(s.serialize().length).toBe(s.getStorageBytes());
   });
 
+  it('pairs wide counts with signed long keys, including on an unaligned input slice', () => {
+    const entries = new Map([
+      [-(2n ** 63n), 2 ** 32],
+      [0n, 2 ** 32 + 7],
+      [2n ** 63n - 1n, Number.MAX_SAFE_INTEGER - 2 ** 33 - 7],
+    ]);
+    const s = new FrequentLongsSketch({ lgMaxMapSize: 3 });
+    for (const [key, count] of entries) {
+      s.update(key, count);
+    }
+    const bytes = s.serialize();
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    expect(view.getBigInt64(16, true)).toBe(BigInt(Number.MAX_SAFE_INTEGER));
+    for (let i = 0; i < entries.size; i++) {
+      const count = view.getBigInt64(32 + 8 * i, true);
+      const key = view.getBigInt64(32 + 8 * (entries.size + i), true);
+      expect(Number(count)).toBe(entries.get(key));
+    }
+
+    const padded = new Uint8Array(bytes.length + 2).fill(0xff);
+    padded.set(bytes, 1);
+    const restored = FrequentLongsSketch.deserialize(padded.subarray(1, -1));
+    padded.fill(0);
+    expect(restored.getTotalWeight()).toBe(Number.MAX_SAFE_INTEGER);
+    for (const [key, count] of entries) {
+      expect(restored.getEstimate(key)).toBe(count);
+    }
+  });
+
   it('string form round trips (Java frequentItemsStringSerialTest)', () => {
     const sketch = new FrequentLongsSketch({ lgMaxMapSize: 3 });
     const sketch2 = new FrequentLongsSketch({ lgMaxMapSize: 7 });
