@@ -351,7 +351,7 @@ export class FrequentItemsSketch<T> {
     const t = threshold ?? this.offset;
     const rows: FrequentItemsRow<T>[] = [];
     const m = this.map;
-    for (const index of m.activeIndices()) {
+    m.forEachActiveIndex((index) => {
       const lb = m.valueAt(index);
       const ub = lb + this.offset;
       if (
@@ -360,7 +360,7 @@ export class FrequentItemsSketch<T> {
       ) {
         rows.push({ item: m.keyAt(index), estimate: ub, lowerBound: lb, upperBound: ub });
       }
-    }
+    });
     cppSort(rows, (a, b) => a.estimate > b.estimate);
     return rows;
   }
@@ -387,7 +387,9 @@ export class FrequentItemsSketch<T> {
     if (this.isEmpty()) return PREAMBLE_LONGS_EMPTY * 8;
     let size = PREAMBLE_LONGS_NONEMPTY * 8 + this.map.getNumActive() * 8;
     const m = this.map;
-    for (const index of m.activeIndices()) size += serde.sizeOfItem(m.keyAt(index));
+    m.forEachActiveIndex((index) => {
+      size += serde.sizeOfItem(m.keyAt(index));
+    });
     return size;
   }
 
@@ -407,18 +409,19 @@ export class FrequentItemsSketch<T> {
     w.u16(0);
     if (!empty) {
       const m = this.map;
-      const indices = m.activeIndices();
-      w.u32(indices.length);
+      const numItems = m.getNumActive();
+      w.u32(numItems);
       w.u32(0);
       const writeWeight = this.weightType === 'uint64' ? (v: number) => w.u64n(v) : (v: number) => w.f64(v);
       writeWeight(this.totalWeight);
       writeWeight(this.offset);
-      if (indices.length > 0) {
-        const items: T[] = new Array<T>(indices.length);
-        for (let i = 0; i < indices.length; i++) {
-          writeWeight(m.valueAt(indices[i]!));
-          items[i] = m.keyAt(indices[i]!);
-        }
+      if (numItems > 0) {
+        const items = new Array<T>(numItems);
+        let i = 0;
+        m.forEachActiveIndex((index) => {
+          writeWeight(m.valueAt(index));
+          items[i++] = m.keyAt(index);
+        });
         serde.serialize(w, items);
       }
     }

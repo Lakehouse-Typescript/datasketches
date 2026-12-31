@@ -282,7 +282,7 @@ export class FrequentLongsSketch {
     const t = threshold !== undefined && threshold > this.offset ? threshold : this.offset;
     const rows: FrequentItemsRow<bigint>[] = [];
     const m = this.hashMap;
-    for (const i of m.iterationIndices()) {
+    m.forEachActiveIndex((i) => {
       const lb = m.valueAt(i);
       const est = lb > 0 ? lb + this.offset : 0;
       const ub = lb + this.offset;
@@ -294,7 +294,7 @@ export class FrequentLongsSketch {
           upperBound: ub,
         });
       }
-    }
+    });
     rows.sort((a, b) => b.estimate - a.estimate); // stable, like Java's List.sort
     return rows;
   }

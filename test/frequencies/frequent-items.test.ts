@@ -285,6 +285,23 @@ describe('FrequentItemsSketch merge', () => {
 });
 
 describe('FrequentItemsSketch serialization', () => {
+  it('keeps weights paired with colliding keys in filtered queries and serialized batches', () => {
+    const hasher = { hash: () => 1, equals: (a: string, b: string) => a === b };
+    const s = new FrequentItemsSketch<string>({ lgMaxMapSize: 5, hasher, weightType: 'float64' });
+    const serde = new StringSerDe();
+    for (let i = 1; i <= 20; i++) s.update('x'.repeat(i), i / 2);
+    const bytes = s.serialize(serde);
+    expect(bytes.length).toBe(s.getSerializedSizeBytes(serde));
+    const restored = FrequentItemsSketch.deserialize(bytes, { serde, hasher, weightType: 'float64' });
+    for (const sketch of [s, restored]) {
+      expect(sketch.getFrequentItems(NFP, 9).map((r) => [r.item, r.estimate])).toEqual([
+        ['x'.repeat(20), 10],
+        ['x'.repeat(19), 9.5],
+      ]);
+      for (let i = 1; i <= 20; i++) expect(sketch.getEstimate('x'.repeat(i))).toBe(i / 2);
+    }
+  });
+
   it('int64 round trips, as bigint and as number', () => {
     const s = new FrequentItemsSketch<bigint>({ lgMaxMapSize: 3 });
     for (let i = 1n; i <= 5n; i++) s.update(i, Number(i));

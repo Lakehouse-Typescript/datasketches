@@ -66,6 +66,15 @@ describe('FrequentLongsSketch', () => {
     expect(s.getEstimate(-2)).toBe(1);
   });
 
+  it('keeps Java iteration order among filtered ties with distinct high words', () => {
+    const s = new FrequentLongsSketch({ lgMaxMapSize: 6 });
+    for (let i = -16n; i <= 16n; i++) s.update((i << 32n) + 1n, i % 3n === 0n ? 5 : 1);
+    const tied = [...s].filter((row) => row.estimate === 5);
+    expect(tied.length).toBe(11);
+    expect(s.getFrequentItems(NFP, 5)).toEqual(tied);
+    expect(s.getFrequentItems(NFN, 6)).toEqual([]);
+  });
+
   it('merge', () => {
     const a = new FrequentLongsSketch({ lgMaxMapSize: 3 });
     a.merge(new FrequentLongsSketch({ lgMaxMapSize: 3 }));
