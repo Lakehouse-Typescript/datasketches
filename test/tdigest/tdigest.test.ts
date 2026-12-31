@@ -886,6 +886,34 @@ describe('t-Digest', () => {
     expect(td.getQuantile(80 / 300)).toBe(13);
   });
 
+  it('returns the exact value throughout a constant stream, including after a round trip', () => {
+    for (const value of [0.1, Number.MAX_VALUE]) {
+      const td = new TDigestDouble({ k: 20 });
+      for (let i = 0; i < 10_000; i++) td.update(value);
+      const restored = TDigestDouble.deserialize(td.serialize());
+      for (const digest of [td, restored]) {
+        const quantiles = Array.from({ length: 1001 }, (_, i) => digest.getQuantile(i / 1000));
+        expect(new Set(quantiles)).toEqual(new Set([value]));
+      }
+    }
+  });
+
+  it('keeps interpolation between adjacent representable means', () => {
+    const td = sketchFromCentroids(0.1, 0.10000000000000002, [
+      [0.1, 2],
+      [0.10000000000000002, 4],
+    ]);
+    expect(td.getQuantile(1.1875 / 6)).toBe(0.1);
+  });
+
+  it('returns the last mean exactly when subtracting it from the maximum loses precision', () => {
+    const td = sketchFromCentroids(1, 1e30, [
+      [1, 2],
+      [2, 6],
+    ]);
+    expect(td.getQuantile(5 / 8)).toBe(2);
+  });
+
   it('keeps both tails finite when the difference between finite doubles overflows', () => {
     const big = Number.MAX_VALUE;
     const left = sketchFromCentroids(-big, big, [

@@ -1010,17 +1010,24 @@ function prepareSplitPoints(values: readonly number[], isFloat: boolean): number
 
 // C++ interpolate: opposite signs can overflow the difference even when both endpoints are finite.
 function interpolate(a: number, b: number, t: number): number {
+  // At the last centroid midpoint, a + (b - a) can lose b entirely.
+  if (t === 1) return b;
   const span = b - a;
   return Number.isFinite(span) ? a + t * span : a * (1 - t) + b * t;
 }
 
 function weightedAverage(x1: number, w1: number, x2: number, w2: number): number {
+  if (x1 === x2 || w2 === 0) return x1;
+  if (w1 === 0) return x2;
   const total = w1 + w2;
   // Match the C++ evaluation order for ordinary values, with scaling for overflow.
-  const average = (x1 * w1 + x2 * w2) / total;
-  if (Number.isFinite(average)) return average;
-  const scaled = x1 * (w1 / total) + x2 * (w2 / total);
-  return Number.isFinite(scaled) ? scaled : x1 + (x2 - x1) * (w2 / total);
+  let average = (x1 * w1 + x2 * w2) / total;
+  if (!Number.isFinite(average)) {
+    average = x1 * (w1 / total) + x2 * (w2 / total);
+    if (!Number.isFinite(average)) average = x1 + (x2 - x1) * (w2 / total);
+  }
+  // Rounding can move the result outside two closely spaced, ordered means.
+  return Math.max(x1, Math.min(x2, average));
 }
 
 function ratioOfDifferences(a: number, b: number, c: number, d: number): number {
