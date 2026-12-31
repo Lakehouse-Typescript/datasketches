@@ -43,6 +43,19 @@ export interface TDigestQuantileOptions {
   interpolation?: 'current' | 'apache-5.2';
 }
 
+/** Options for t-Digest rank, CDF and PMF queries. */
+export interface TDigestRankOptions {
+  /** Select the older treatment of tied means and float arithmetic used by Apache 5.2. */
+  interpolation?: 'current' | 'apache-5.2';
+}
+
+function useLegacyRanks(options?: TDigestRankOptions): boolean {
+  const mode = options?.interpolation ?? 'current';
+  if (mode === 'apache-5.2') return true;
+  if (mode !== 'current') throw new RangeError('Unsupported rank interpolation');
+  return false;
+}
+
 /** A centroid of a t-Digest: the mean of a cluster of values and the number of values in it. */
 export interface TDigestCentroid {
   /** Mean of the values in the cluster. */
@@ -329,21 +342,27 @@ export abstract class TDigestBase {
   /**
    * Returns an approximation to the normalized rank (in [0, 1]) of the given value.
    * Compresses buffered values as a side effect.
+   * A value shared by multiple centroids ranks halfway through their combined weight.
+   * @param options - optionally select Apache 5.2 rank interpolation
    * @throws Error if the digest is empty
-   * @throws RangeError if the value is NaN
+   * @throws RangeError if the value is NaN or the interpolation is unsupported
    */
-  getRank(value: number): number {
+  getRank(value: number, options?: TDigestRankOptions): number {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
     if (typeof value !== 'number') throw new TypeError(`expected a number, got ${typeof value}`);
     if (this.isFloat) value = fround(value);
     if (Number.isNaN(value)) throw new RangeError('operation is undefined for NaN');
+    return this.rank(value, useLegacyRanks(options));
+  }
+
+  private rank(value: number, apache52: boolean): number {
     if (value < this.min) return 0;
     if (value > this.max) return 1;
     // one centroid and value == min == max
     if (this.numCentroids + this.numBuffered === 1) return 0.5;
 
     this.compress(); // side effect
-    const isFloat = this.isFloat;
+    const legacyFloat = apache52 && this.isFloat;
     const means = this.means;
     const weights = this.weights;
     const num = this.numCentroids;
@@ -354,11 +373,11 @@ export abstract class TDigestBase {
     // left tail
     const firstMean = means[0]!;
     if (value < firstMean) {
-      const span = isFloat ? fround(firstMean - min) : firstMean - min;
+      const span = legacyFloat ? fround(firstMean - min) : firstMean - min;
       if (span > 0) {
         if (value === min) return 0.5 / cw;
         const ratio =
-          isFloat && Number.isFinite(span)
+          legacyFloat && Number.isFinite(span)
             ? fround(fround(value - min) / span)
             : ratioOfDifferences(value, min, firstMean, min);
         return (1.0 + ratio * (weights[0]! / 2.0 - 1.0)) / cw;
@@ -369,11 +388,11 @@ export abstract class TDigestBase {
     // right tail
     const lastMean = means[num - 1]!;
     if (value > lastMean) {
-      const span = isFloat ? fround(max - lastMean) : max - lastMean;
+      const span = legacyFloat ? fround(max - lastMean) : max - lastMean;
       if (span > 0) {
         if (value === max) return 1.0 - 0.5 / cw;
         const ratio =
-          isFloat && Number.isFinite(span)
+          legacyFloat && Number.isFinite(span)
             ? fround(fround(max - value) / span)
             : ratioOfDifferences(max, value, max, lastMean);
         return 1.0 - (1.0 + ratio * (weights[num - 1]! / 2.0 - 1.0)) / cw;
@@ -388,7 +407,7 @@ export abstract class TDigestBase {
     if (upper === 0) throw new Error('upper == begin in get_rank()');
     if (value < means[lower]!) --lower;
     if (upper === num || !(means[upper - 1]! < value)) --upper;
-    return this.interpolateRank(value, lower, upper, this.getMidpoints());
+    return this.interpolateRank(value, lower, upper, this.getMidpoints(), apache52);
   }
 
   private interpolateRank(
@@ -396,8 +415,10 @@ export abstract class TDigestBase {
     lower: number,
     upper: number,
     midpoints: Float64Array | null,
+    apache52: boolean,
   ): number {
-    const { means, weights, isFloat, centroidsWeight: cw } = this;
+    const { means, weights, centroidsWeight: cw } = this;
+    const legacyFloat = apache52 && this.isFloat;
     let weightBelow: number;
     let weightDelta: number;
     if (midpoints) {
@@ -415,16 +436,20 @@ export abstract class TDigestBase {
     }
     const lm = means[lower]!;
     const um = means[upper]!;
-    const span = isFloat ? fround(um - lm) : um - lm;
+    const span = legacyFloat ? fround(um - lm) : um - lm;
     if (span > 0) {
-      const scaled = weightDelta * (isFloat ? fround(value - lm) : value - lm);
+      const scaled = weightDelta * (legacyFloat ? fround(value - lm) : value - lm);
       const delta =
         Number.isFinite(scaled) && Number.isFinite(span)
           ? scaled / span
           : weightDelta * ratioOfDifferences(value, lm, um, lm);
       return (weightBelow + delta) / cw;
     }
-    return (weightBelow + weightDelta / 2.0) / cw;
+    if (apache52) return (weightBelow + weightDelta / 2.0) / cw;
+    // The midpoint distance omits the outer halves of the two end centroids.
+    const lowerHalf = weights[lower]! / 2;
+    const equalWeight = weightDelta + lowerHalf + weights[upper]! / 2;
+    return (weightBelow - lowerHalf + equalWeight / 2) / cw;
   }
 
   /**
@@ -543,26 +568,28 @@ export abstract class TDigestBase {
    * Returns an approximation to the Cumulative Distribution Function at the given split points:
    * the ranks of the split points followed by 1.
    * @param splitPoints - unique, monotonically increasing values
+   * @param options - optionally select Apache 5.2 rank interpolation
    * @throws Error if the digest is empty
-   * @throws RangeError if the split points contain NaN or are not unique and increasing
+   * @throws RangeError for invalid split points or unsupported interpolation
    */
-  getCDF(splitPoints: readonly number[]): number[] {
+  getCDF(splitPoints: readonly number[], options?: TDigestRankOptions): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
+    const apache52 = useLegacyRanks(options);
     // Consume the validated splits in order, overwriting each with its rank.
     const ranks = prepareSplitPoints(splitPoints, this.isFloat);
     const size = ranks.length - 1;
-    let i = size >= 16 ? this.scanRanks(ranks, size) : 0;
-    for (; i < size; i++) ranks[i] = this.getRank(ranks[i]!);
+    let i = size >= 16 ? this.scanRanks(ranks, size, apache52) : 0;
+    for (; i < size; i++) ranks[i] = this.rank(ranks[i]!, apache52);
     ranks[size] = 1;
     return ranks;
   }
 
   // Return the first split still needing a scalar lookup.
-  private scanRanks(ranks: number[], size: number): number {
+  private scanRanks(ranks: number[], size: number, apache52: boolean): number {
     let i = 0;
     // Keep getRank's lazy compression and left-tail interpolation.
     while (i < size && (this.numBuffered > 0 || ranks[i]! < this.means[0]!)) {
-      ranks[i] = this.getRank(ranks[i]!);
+      ranks[i] = this.rank(ranks[i]!, apache52);
       i++;
     }
     const num = this.numCentroids;
@@ -580,7 +607,7 @@ export abstract class TDigestBase {
       // An exact hit spans the whole run of equal means, including unequal weights.
       const lower = means[cursor] === value ? cursor : cursor - 1;
       while (cursor + 1 < num && means[cursor + 1] === value) cursor++;
-      ranks[i++] = this.interpolateRank(value, lower, cursor, midpoints);
+      ranks[i++] = this.interpolateRank(value, lower, cursor, midpoints, apache52);
     }
     return i;
   }
@@ -589,11 +616,12 @@ export abstract class TDigestBase {
    * Returns an approximation to the Probability Mass Function: the fraction of values in each
    * of the m + 1 intervals defined by the m split points.
    * @param splitPoints - unique, monotonically increasing values
+   * @param options - optionally select Apache 5.2 rank interpolation
    * @throws Error if the digest is empty
-   * @throws RangeError if the split points contain NaN or are not unique and increasing
+   * @throws RangeError for invalid split points or unsupported interpolation
    */
-  getPMF(splitPoints: readonly number[]): number[] {
-    const buckets = this.getCDF(splitPoints);
+  getPMF(splitPoints: readonly number[], options?: TDigestRankOptions): number[] {
+    const buckets = this.getCDF(splitPoints, options);
     for (let i = buckets.length - 1; i > 0; i--) buckets[i]! -= buckets[i - 1]!;
     return buckets;
   }

@@ -9,4 +9,5 @@ export {
   type TDigestCentroid,
   type TDigestOptions,
   type TDigestQuantileOptions,
+  type TDigestRankOptions,
 } from './tdigest';

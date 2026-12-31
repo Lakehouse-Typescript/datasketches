@@ -161,8 +161,8 @@ function points(td: Digest, type: DigestType) {
   for (const c of td) rankPoints.push(c.mean);
   const fractions = series(101, (i) => i / 100);
   const splitPoints: number[] = [];
-  for (let i = 1; i < 10; i++) {
-    const p = conv(lo + ((hi - lo) * i) / 10);
+  for (let i = 1; i < 100; i++) {
+    const p = conv(lo + ((hi - lo) * i) / 100);
     if (splitPoints.length === 0 || splitPoints[splitPoints.length - 1]! < p) splitPoints.push(p);
   }
   return { rankPoints, fractions, splitPoints };
@@ -204,6 +204,7 @@ describe.skipIf(!pythonAvailable())('t-Digest: TypeScript -> reference (Python b
       const m = manifest[i]!;
       const r = results[i]!;
       const td = m.copy;
+      const legacy = { interpolation: 'apache-5.2' } as const;
       const ctx = c.name;
       expect(r.k, ctx).toBe(td.getK());
       expect(r.totalWeight, ctx).toBe(td.getTotalWeight());
@@ -213,22 +214,20 @@ describe.skipIf(!pythonAvailable())('t-Digest: TypeScript -> reference (Python b
         expect(r.max, ctx).toBe(td.getMaxValue());
         expectPythonQueries(
           r.ranks!,
-          m.rankPoints.map((x) => td.getRank(x)),
+          m.rankPoints.map((x) => td.getRank(x, legacy)),
           c.type,
           ctx,
           'ranks',
         );
-        const legacyQuantiles = m.fractions.map((rank) =>
-          td.getQuantile(rank, { interpolation: 'apache-5.2' }),
-        );
+        const legacyQuantiles = m.fractions.map((rank) => td.getQuantile(rank, legacy));
         expectPythonQueries(r.quantiles!, legacyQuantiles, c.type, ctx, 'quantiles');
         for (let j = 0; j < m.fractions.length; j++) {
           if (Math.abs(td.getQuantile(m.fractions[j]!) - legacyQuantiles[j]!) > 1e-6) {
             differentFromCurrent++;
           }
         }
-        expectPythonQueries(r.cdf!, td.getCDF(m.splitPoints), c.type, ctx, 'CDF');
-        expectPythonQueries(r.pmf!, td.getPMF(m.splitPoints), c.type, ctx, 'PMF');
+        expectPythonQueries(r.cdf!, td.getCDF(m.splitPoints, legacy), c.type, ctx, 'CDF');
+        expectPythonQueries(r.pmf!, td.getPMF(m.splitPoints, legacy), c.type, ctx, 'PMF');
       }
       expect(r.reserialized, ctx).toBe(hex(td.serialize()));
     }

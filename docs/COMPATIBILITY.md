@@ -35,6 +35,12 @@ Verification happens at three levels:
 The current interpolation keeps estimates within the observed range, while 5.2 values can extend
 beyond it.
 
+For `getRank`, `getCDF` and `getPMF`, a value shared by several centroids ranks halfway through
+their combined weight. This follows datasketches-cpp `eb2a7a5` and datasketches-java `de7bf52`.
+Float queries round the input to single precision and interpolate in double precision.
+Pass `{ interpolation: 'apache-5.2' }` as the second argument to reproduce the earlier midpoint
+calculation and single-precision differences. Neither mode changes the serialized format.
+
 Deterministic sketches (Theta, Tuple, HLL, CPC, Count-Min, Bloom filter, and every sketch in
 exact mode) serialize to **byte-identical** output when built from the same input and hashing
 implementation as the reference.

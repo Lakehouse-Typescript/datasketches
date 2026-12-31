@@ -216,6 +216,43 @@ describe('t-Digest', () => {
     });
   }
 
+  it('ranks tied means at the middle of their total weight in either order', () => {
+    const legacy = { interpolation: 'apache-5.2' } as const;
+    const points = Array.from({ length: 41 }, (_, i) => i / 4);
+    for (const [left, right] of [
+      [1000, 1],
+      [1, 1000],
+      [7, 7],
+    ] as const) {
+      const td = sketchFromCentroids(0, 10, [
+        [0, 1],
+        [5, left],
+        [5, right],
+        [10, 1],
+      ]);
+      const old = 0.5 + (left - right) / (4 * td.getTotalWeight());
+      expect(td.getRank(5)).toBe(0.5);
+      expect(td.getCDF(points)[20]).toBe(0.5);
+      expect(td.getPMF([5])).toEqual([0.5, 0.5]);
+      expect(td.getRank(5, legacy)).toBeCloseTo(old, 15);
+      expect(td.getCDF(points, legacy)[20]).toBeCloseTo(old, 15);
+      expect(td.getPMF([5], legacy)[0]).toBeCloseTo(old, 15);
+      expect(td.getRank(5)).toBe(0.5);
+    }
+  });
+
+  it('rejects unknown rank interpolation before compressing', () => {
+    const td = new TDigestDouble();
+    td.update(1);
+    td.update(2);
+    const before = td.serialize(true);
+    const options = { interpolation: 'unknown' as never };
+    expect(() => td.getRank(1, options)).toThrow(RangeError);
+    expect(() => td.getCDF([1], options)).toThrow(RangeError);
+    expect(() => td.getPMF([1], options)).toThrow(RangeError);
+    expect(td.serialize(true)).toEqual(before);
+  });
+
   it('matches scalar ranks at weighted ties, between centroids and in both tails', () => {
     const td = sketchFromCentroids(-10, 10, [
       [-8, 3],
