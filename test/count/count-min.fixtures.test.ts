@@ -20,7 +20,7 @@ interface CppFile {
   totalWeight: number;
   isEmpty: boolean;
   size: number;
-  estimates: [number, number, number][];
+  estimates: [number, number, number, number][];
   toString: string;
 }
 
@@ -96,11 +96,11 @@ function checkCpp(name: string, s: CountMinSketch, info: CppFile): void {
   expect(s.getTotalWeight()).toBe(info.totalWeight);
   expect(s.isEmpty()).toBe(info.isEmpty);
   expect(s.getSerializedSizeBytes()).toBe(info.size);
-  info.estimates.forEach(([est, estStr, ub], i) => {
+  info.estimates.forEach(([est, estStr, ub, lb], i) => {
     expect(s.getEstimate(i), `${name} estimate(${i})`).toBe(est);
     expect(s.getEstimate(String(i)), `${name} estimate("${i}")`).toBe(estStr);
     expect(s.getUpperBound(i), `${name} upper bound(${i})`).toBe(ub);
-    expect(s.getLowerBound(i)).toBe(est);
+    expect(s.getLowerBound(i), `${name} lower bound(${i})`).toBe(lb);
   });
   expect(s.toString()).toBe(info.toString);
 }
@@ -175,11 +175,14 @@ describe('Count-Min fixtures from Python 5.2 (version 1, double weights)', () =>
       expect(s.getTotalWeight()).toBe(info.totalWeight);
       expect(s.isEmpty()).toBe(info.isEmpty);
       expect(s.getRelativeError()).toBe(info.relativeError);
+      const error = info.relativeError * info.totalWeight;
       for (const [kind, item, est, ub, lb] of info.probes) {
         const x = kind === 'int' ? BigInt(item) : item;
         expect(s.getEstimate(x), `${kind} ${item}`).toBe(est);
-        expect(s.getUpperBound(x)).toBe(ub);
-        expect(s.getLowerBound(x)).toBe(lb);
+        // Python 5.2 put the error above the estimate. Current C++ puts it below.
+        expect([lb, ub]).toEqual([est, est + error]);
+        expect(s.getUpperBound(x)).toBe(est);
+        expect(s.getLowerBound(x)).toBe(est <= 0 ? est : Math.max(0, est - error));
       }
       expect(s.toString()).toBe(info.toString);
       const built = new CountMinSketch({

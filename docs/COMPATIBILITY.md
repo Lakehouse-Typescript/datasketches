@@ -52,6 +52,11 @@ serialized state identically, and accuracy follows the published error bounds.
 Density compaction balances the two groups when kernel scores tie. C++ discards ties, which can
 discard every point if all pairwise similarities are zero. The serialized format is unchanged.
 
+Count-Min bounds follow datasketches-cpp `eb2a7a5` for both serialization versions. For nonnegative
+net frequencies, the estimate is the upper bound. The lower bound subtracts the collision error
+and stops at zero. Integer sketches truncate the error before subtraction. Python 5.2 used the
+estimate as the lower bound and added the error for the upper bound. Estimates and bytes are unchanged.
+
 ## Reference versions
 
 Verified against datasketches-cpp `8d09f34` (master, 5.4 development line), datasketches-java

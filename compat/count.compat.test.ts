@@ -92,8 +92,11 @@ describe.skipIf(!pythonAvailable())('Count-Min: TypeScript -> Python (version 1,
       for (let i = -20; i < 100; i++) probes.push(BigInt(i));
       for (let i = 0; i < 100; i++) probes.push(String(i));
       probes.forEach((p, j) => {
-        expect(r.estimates[j]![0], `estimate ${String(p)}`).toBe(s.getEstimate(p));
-        expect(r.estimates[j]![1]).toBe(s.getUpperBound(p));
+        const [estimate, legacyUpper] = r.estimates[j]!;
+        expect(estimate, `estimate ${String(p)}`).toBe(s.getEstimate(p));
+        expect(s.getUpperBound(p)).toBe(estimate);
+        // Python 5.2 still adds the collision error to the estimate.
+        expect(legacyUpper).toBe(estimate + s.getRelativeError() * s.getTotalWeight());
       });
       const built = apply(
         new CountMinSketch({
@@ -142,7 +145,7 @@ describe.skipIf(!cppAvailable())('Count-Min: TypeScript -> C++ (int64 weights)',
           numBuckets: number;
           totalWeight: number;
           isEmpty: boolean;
-          estimates: [number, number, number][];
+          estimates: [number, number, number, number][];
           reserialized: string;
         }[]
       >(exe, [seed.toString(), ...files]);
@@ -159,6 +162,7 @@ describe.skipIf(!cppAvailable())('Count-Min: TypeScript -> C++ (int64 weights)',
             s.getEstimate(j),
             s.getEstimate(String(j)),
             s.getUpperBound(j),
+            s.getLowerBound(j),
           ]);
         }
         expect(r.reserialized).toBe(hex(s.serialize()));

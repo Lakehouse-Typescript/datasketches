@@ -214,7 +214,8 @@ describe('CountMinSketch updates and queries', () => {
     expect(sketch.getEstimate('')).toBe(0);
     expect(sketch.getLowerBound('')).toBe(0);
     expect(sketch.getUpperBound('')).toBe(0);
-    expect(sketch.getUpperBound(2)).toBeGreaterThan(0); // a non-empty item never added still gets eps * weight
+    expect(sketch.getUpperBound(2)).toBe(0);
+    expect(sketch.getLowerBound(2)).toBe(0);
   });
 
   it('validates weights and items', () => {
@@ -231,8 +232,8 @@ describe('CountMinSketch updates and queries', () => {
     expect(d.getTotalWeight()).toBe(0.75);
     expect(d.getEstimate('a')).toBe(-0.25);
     expect(() => d.update('a', Infinity)).toThrow(RangeError);
-    // double upper bounds are not truncated
-    expect(d.getUpperBound('a')).toBeCloseTo(-0.25 + (Math.E / 10) * 0.75, 15);
+    expect(d.getUpperBound('a')).toBe(-0.25);
+    expect(d.getLowerBound('a')).toBe(-0.25);
   });
 
   it('non-integral numbers hash as the 8 bytes of a canonical double', () => {
@@ -254,12 +255,24 @@ describe('CountMinSketch updates and queries', () => {
     expect(s.getEstimate(-(2 ** 40))).toBe(2);
   });
 
-  it('int64 upper bounds truncate toward zero', () => {
+  it('places the collision error below the estimate', () => {
+    const s = new CountMinSketch({ numHashes: 3, numBuckets: 4 });
+    for (let i = 0; i < 100; i++) s.update(i);
+    const estimate = s.getEstimate(0);
+    expect(estimate).toBeGreaterThan(1); // collisions, but key 0 occurred only once
+    expect(s.getLowerBound(0)).toBe(0);
+    expect(s.getUpperBound(0)).toBe(estimate);
+  });
+
+  it('truncates the error before subtraction only for integer weights', () => {
     const s = new CountMinSketch({ numHashes: 1, numBuckets: 3 });
-    s.update('a', -10);
-    // estimate -10 (or less), plus e/3 * 10 = 9.06...: truncated toward zero like C++ static_cast
-    const est = s.getEstimate('a');
-    expect(s.getUpperBound('a')).toBe(Math.trunc(est + (Math.E / 3) * 10));
+    s.update('a', 10);
+    expect(s.getLowerBound('a')).toBe(1); // 10 - trunc(10 * e / 3)
+    expect(s.getUpperBound('a')).toBe(10);
+    const d = new CountMinSketch({ numHashes: 5, numBuckets: 128, weightType: 'float64' });
+    d.update('a', 10.5);
+    expect(d.getLowerBound('a')).toBe(10.5 - d.getRelativeError() * 10.5);
+    expect(d.getUpperBound('a')).toBe(10.5);
   });
 });
 
@@ -537,6 +550,23 @@ describe('CountMinSketch allocation (D13)', () => {
     t.merge(s); // two empty sketches: nothing to add
     expect(t.isEmpty()).toBe(true);
     expect(arrayBuffers() - before).toBeLessThan(64 * MiB);
+  });
+
+  it('validates zero-weight updates without allocating counters on update or merge', () => {
+    for (const weightType of ['int64', 'float64'] as const) {
+      const options = { numHashes: 2, numBuckets: 3, weightType };
+      const source = new CountMinSketch(options);
+      const target = new CountMinSketch(options);
+      expect(() => source.update({} as never, 0)).toThrow(TypeError);
+      expect(() => source.update(1n << 64n, 0)).toThrow(RangeError);
+      source.update('x', 0);
+      source.update(42, -0);
+      target.merge(source);
+      expect(source['counters']).toBeNull();
+      expect(target['counters']).toBeNull();
+      target.update('x', 3);
+      expect(target.getEstimate('x')).toBe(3);
+    }
   });
 
   it('a non-empty image is checked for its counters before they are allocated', () => {

@@ -34,8 +34,9 @@ static void emit(const std::string& dir, const std::string& name, const count_mi
          s.get_serial_version(), static_cast<double>(s.get_total_weight()), s.is_empty() ? "true" : "false",
          bytes.size());
   for (int64_t i = 0; i < probes; ++i) {
-    printf("%s[%.17g,%.17g,%.17g]", i ? "," : "", static_cast<double>(s.get_estimate(i)),
-           static_cast<double>(s.get_estimate(std::to_string(i))), static_cast<double>(s.get_upper_bound(i)));
+    printf("%s[%.17g,%.17g,%.17g,%.17g]", i ? "," : "", static_cast<double>(s.get_estimate(i)),
+           static_cast<double>(s.get_estimate(std::to_string(i))), static_cast<double>(s.get_upper_bound(i)),
+           static_cast<double>(s.get_lower_bound(i)));
   }
   printf("],\"toString\":\"");
   for (char c : s.to_string()) { if (c == '\n') printf("\\n"); else putchar(c); }

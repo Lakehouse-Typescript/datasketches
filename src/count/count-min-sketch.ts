@@ -137,7 +137,7 @@ export function mod64(hi: number, lo: number, m: number, twoPow32Mod: number, in
  * underestimating for non-negative weights, and overestimating by at most
  * `getRelativeError() * getTotalWeight()` with probability set by the number of hash functions.
  * Weights may be negative ("turnstile" streams); the total weight is the sum of their absolute
- * values.
+ * values. The confidence bounds require nonnegative net frequencies for all items.
  *
  * Items follow the library input conventions ({@link SketchInput}): integers (safe-integer
  * numbers and bigints) are hashed as the 8 little-endian bytes of an int64 (C++
@@ -319,7 +319,7 @@ export class CountMinSketch {
   // update / query
 
   /**
-   * Adds `weight` to the item's counters.
+   * Adds `weight` to the item's counters. Zero weights validate the item without allocating counters.
    * @param item the item (empty strings and arrays are ignored)
    * @param weight the weight (default 1); a safe integer for `'int64'` sketches, a finite number
    *   for `'float64'` sketches; may be negative
@@ -331,7 +331,7 @@ export class CountMinSketch {
         `weight must be a ${this.weightType === 'int64' ? 'safe integer' : 'finite number'}, got ${weight}`,
       );
     }
-    if (!this.computeLocations(item)) return;
+    if (!this.computeLocations(item) || weight === 0) return;
     const totalWeight = checkedWeightSum(this.totalWeight, Math.abs(weight), this.weightType === 'int64');
     const c = this.counters ?? this.allocateCounters();
     const loc = this.locations;
@@ -349,16 +349,21 @@ export class CountMinSketch {
     return this.estimateAt();
   }
 
-  /** Upper bound of the true weight: estimate + relativeError * totalWeight (0 for empty items). */
+  /** The estimate is an upper bound because collisions can only add to nonnegative frequencies. */
   getUpperBound(item: SketchInput): number {
-    if (!this.computeLocations(item)) return 0;
-    const ub = this.estimateAt() + this.getRelativeError() * this.totalWeight;
-    return this.weightType === 'int64' ? Math.trunc(ub) : ub;
+    return this.getEstimate(item);
   }
 
-  /** Lower bound of the true weight: the estimate itself (0 for empty items). */
+  /**
+   * Lower bound at the sketch's confidence level. Subtracts the possible collision error
+   * from positive estimates, down to zero. Nonpositive estimates are returned unchanged.
+   */
   getLowerBound(item: SketchInput): number {
-    return this.getEstimate(item);
+    const estimate = this.getEstimate(item);
+    if (estimate <= 0) return estimate;
+    // C++ converts the error to the weight type before subtracting it.
+    const error = this.getRelativeError() * this.totalWeight;
+    return Math.max(0, estimate - (this.weightType === 'int64' ? Math.trunc(error) : error));
   }
 
   /** The counters, allocated now if needed. */

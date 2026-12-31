@@ -3,7 +3,7 @@
 // Build: g++ -std=c++17 -O2 -I<cpp>/common/include -I<cpp>/count/include count_verify.cpp -o verify
 // Run:   ./verify <seed> <file.sk>...   prints a JSON array with one object per file:
 //   {"ok", "error"?, "serialVersion", "numHashes", "numBuckets", "totalWeight", "isEmpty",
-//    "estimates": [[estimate(int64 i), estimate(to_string(i)), upper_bound(i)] for i in -20..99],
+//    "estimates": [[estimate(int64 i), estimate(to_string(i)), upper_bound(i), lower_bound(i)] for i in -20..99],
 //    "reserialized": hex}
 #include <cstdint>
 #include <cstdio>
@@ -32,8 +32,9 @@ int main(int argc, char** argv) {
              s.get_serial_version(), s.get_num_hashes(), s.get_num_buckets(), (long long)s.get_total_weight(),
              s.is_empty() ? "true" : "false");
       for (int64_t i = -20; i < 100; ++i) {
-        printf("%s[%lld,%lld,%lld]", i > -20 ? "," : "", (long long)s.get_estimate(i),
-               (long long)s.get_estimate(std::to_string(i)), (long long)s.get_upper_bound(i));
+        printf("%s[%lld,%lld,%lld,%lld]", i > -20 ? "," : "", (long long)s.get_estimate(i),
+               (long long)s.get_estimate(std::to_string(i)), (long long)s.get_upper_bound(i),
+               (long long)s.get_lower_bound(i));
       }
       printf("],\"reserialized\":\"");
       for (uint8_t b : s.serialize()) printf("%02x", b);
