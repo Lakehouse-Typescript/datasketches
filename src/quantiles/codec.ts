@@ -1,10 +1,11 @@
 /*
- * Item encoders used by the classic Quantiles sketch serializer.
+ * Item encoders for classic Quantiles. KLL and REQ share the numeric codecs.
  * The numeric codecs write the same bytes as C++ `serde<double>`, `serde<float>` and
  * `serde<int32_t>`; the generic codec delegates to a user supplied {@link SerDe}.
  */
 
 import type { ByteReader, ByteWriter } from '../common/byte-io';
+import { NATIVE_LE } from '../common/column-batch';
 import type { SerDe } from '../common/serde';
 import type { MutableArrayLike } from './std-sort';
 
@@ -24,10 +25,29 @@ export interface ItemCodec<T> {
   sizeOf(item: T): number;
 }
 
+// C++ common/include/serde.hpp copies arithmetic items as one contiguous block.
+// Only matching little-endian arrays have the wire layout. For short runs the
+// scalar loop is cheaper than constructing byte views.
+function numericBytes(
+  items: ArrayLike<number>,
+  from: number,
+  count: number,
+  type: typeof Float64Array | typeof Float32Array | typeof Int32Array,
+): Uint8Array | undefined {
+  if (!NATIVE_LE || count < 64 || !(items instanceof type)) return undefined;
+  const width = type.BYTES_PER_ELEMENT;
+  return new Uint8Array(items.buffer, items.byteOffset + from * width, count * width);
+}
+
 /** 64-bit IEEE-754 doubles (C++ `serde<double>`, Java doubles sketch). @internal */
 export const FLOAT64_CODEC: ItemCodec<number> = {
   fixedSize: 8,
   write(out, src, from, count) {
+    const bytes = numericBytes(src, from, count, Float64Array);
+    if (bytes) {
+      out.bytes(bytes);
+      return;
+    }
     for (let i = from; i < from + count; i++) out.f64(src[i]!);
   },
   writeOne(out, item) {
@@ -37,6 +57,11 @@ export const FLOAT64_CODEC: ItemCodec<number> = {
     input.need(count * 8, 'doubles');
     if (dst === null) {
       input.skip(count * 8);
+      return;
+    }
+    const bytes = numericBytes(dst, from, count, Float64Array);
+    if (bytes) {
+      bytes.set(input.bytesView(bytes.length));
       return;
     }
     for (let i = from; i < from + count; i++) dst[i] = input.f64();
@@ -53,6 +78,11 @@ export const FLOAT64_CODEC: ItemCodec<number> = {
 export const FLOAT32_CODEC: ItemCodec<number> = {
   fixedSize: 4,
   write(out, src, from, count) {
+    const bytes = numericBytes(src, from, count, Float32Array);
+    if (bytes) {
+      out.bytes(bytes);
+      return;
+    }
     for (let i = from; i < from + count; i++) out.f32(src[i]!);
   },
   writeOne(out, item) {
@@ -62,6 +92,11 @@ export const FLOAT32_CODEC: ItemCodec<number> = {
     input.need(count * 4, 'floats');
     if (dst === null) {
       input.skip(count * 4);
+      return;
+    }
+    const bytes = numericBytes(dst, from, count, Float32Array);
+    if (bytes) {
+      bytes.set(input.bytesView(bytes.length));
       return;
     }
     for (let i = from; i < from + count; i++) dst[i] = input.f32();
@@ -78,6 +113,11 @@ export const FLOAT32_CODEC: ItemCodec<number> = {
 export const INT32_CODEC: ItemCodec<number> = {
   fixedSize: 4,
   write(out, src, from, count) {
+    const bytes = numericBytes(src, from, count, Int32Array);
+    if (bytes) {
+      out.bytes(bytes);
+      return;
+    }
     for (let i = from; i < from + count; i++) out.i32(src[i]!);
   },
   writeOne(out, item) {
@@ -87,6 +127,11 @@ export const INT32_CODEC: ItemCodec<number> = {
     input.need(count * 4, 'ints');
     if (dst === null) {
       input.skip(count * 4);
+      return;
+    }
+    const bytes = numericBytes(dst, from, count, Int32Array);
+    if (bytes) {
+      bytes.set(input.bytesView(bytes.length));
       return;
     }
     for (let i = from; i < from + count; i++) dst[i] = input.i32();

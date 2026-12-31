@@ -7,6 +7,7 @@
 import { SketchFormatError, type ByteReader, type ByteWriter } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import type { SerDe } from '../common/serde';
+import { FLOAT32_CODEC, FLOAT64_CODEC, INT32_CODEC } from '../quantiles/codec';
 
 /**
  * Mutable random-access storage of sketch items: a plain `Array` for generic items, or a typed array
@@ -150,11 +151,10 @@ export const float64ItemOps: ItemOps<number> = {
   },
   sizeOf: () => 8,
   write(out, buf, from, to): void {
-    for (let i = from; i < to; i++) out.f64(buf[i]!);
+    FLOAT64_CODEC.write(out, buf, from, to - from);
   },
   read(input, count, dst, dstFrom): void {
-    input.need(count * 8, 'doubles');
-    for (let i = 0; i < count; i++) dst[dstFrom + i] = input.f64();
+    FLOAT64_CODEC.read(input, dst, dstFrom, count);
   },
 };
 
@@ -175,11 +175,10 @@ export const float32ItemOps: ItemOps<number> = {
   },
   sizeOf: () => 4,
   write(out, buf, from, to): void {
-    for (let i = from; i < to; i++) out.f32(buf[i]!);
+    FLOAT32_CODEC.write(out, buf, from, to - from);
   },
   read(input, count, dst, dstFrom): void {
-    input.need(count * 4, 'floats');
-    for (let i = 0; i < count; i++) dst[dstFrom + i] = input.f32();
+    FLOAT32_CODEC.read(input, dst, dstFrom, count);
   },
 };
 
@@ -204,10 +203,9 @@ export const int32ItemOps: ItemOps<number> = {
   },
   sizeOf: () => 4,
   write(out, buf, from, to): void {
-    for (let i = from; i < to; i++) out.i32(buf[i]!);
+    INT32_CODEC.write(out, buf, from, to - from);
   },
   read(input, count, dst, dstFrom): void {
-    input.need(count * 4, 'ints');
-    for (let i = 0; i < count; i++) dst[dstFrom + i] = input.i32();
+    INT32_CODEC.read(input, dst, dstFrom, count);
   },
 };
