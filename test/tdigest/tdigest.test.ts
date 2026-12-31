@@ -212,6 +212,10 @@ describe('t-Digest', () => {
     expect(td.getQuantile(0.5)).toBe(15);
     expect(td.getQuantile(0.4)).toBe(13);
     expect(td.getQuantile(0.6)).toBe(17);
+    // Compare with the Python 5.2 bindings after the midpoint index has warmed up.
+    expect(td.getQuantile(0.4, { interpolation: 'apache-5.2' })).toBe(24);
+    expect(td.getQuantile(0.5, { interpolation: 'apache-5.2' })).toBe(30);
+    expect(td.getQuantile(0.5)).toBe(15);
   });
 
   it('keeps the full weight when merging a float digest into a buffered digest', () => {
@@ -792,6 +796,37 @@ describe('t-Digest', () => {
     ]);
     // target weight 80 sits between 10 and 20, closer to 10
     expect(td.getQuantile(80 / 300)).toBe(13);
+  });
+
+  it('keeps both tails finite when the difference between finite doubles overflows', () => {
+    const big = Number.MAX_VALUE;
+    const left = sketchFromCentroids(-big, big, [
+      [big / 2, 6],
+      [big, 2],
+    ]);
+    const right = sketchFromCentroids(-big, big, [
+      [-big, 2],
+      [-big / 2, 6],
+    ]);
+    // Weights 1 and 7 select the extrema. Weights 2 and 6 are halfway to the nearest mean.
+    expect(left.getQuantile(1 / 8)).toBe(-big);
+    expect(left.getQuantile(2 / 8)).toBe(-big / 4);
+    expect(right.getQuantile(6 / 8)).toBe(big / 4);
+    expect(right.getQuantile(7 / 8)).toBe(big);
+  });
+
+  it('rounds a float tail after interpolation when the span exceeds float32', () => {
+    const big = Math.fround(3.4e38);
+    const source = new TDigestFloat();
+    source.update(big / 2);
+    source.update(big);
+    const bytes = source.serialize();
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    view.setFloat32(MIN_OFFSET, -big, true);
+    view.setUint32(MIN_OFFSET + 3 * 4, 6, true);
+    const td = TDigestFloat.deserialize(bytes);
+    expect(td.getQuantile(1 / 7)).toBe(-big);
+    expect(td.getQuantile(2 / 7)).toBe(-big / 4);
   });
 
   it('keeps finite quantiles for large finite values', () => {

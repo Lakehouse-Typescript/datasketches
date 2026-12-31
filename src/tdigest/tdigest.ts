@@ -451,8 +451,14 @@ export abstract class TDigestBase {
     if (weight > cw - 1.0) return max;
     const firstWeight = weights[0]!;
     if (firstWeight > 1 && weight < firstWeight / 2.0) {
-      const span = isFloat ? fround(means[0]! - min) : means[0]! - min;
-      const r = min + ((weight - 1.0) / (firstWeight / 2.0 - 1.0)) * span;
+      const t = (weight - 1.0) / (firstWeight / 2.0 - 1.0);
+      const first = means[0]!;
+      if (apache52) {
+        const span = isFloat ? fround(first - min) : first - min;
+        const r = min + t * span;
+        return isFloat ? fround(r) : r;
+      }
+      const r = interpolate(min, first, t);
       return isFloat ? fround(r) : r;
     }
     const lastWeight = weights[num - 1]!;
@@ -465,13 +471,15 @@ export abstract class TDigestBase {
       // a last centroid of weight 2 makes the denominator zero; only the rank that returns
       // the stored maximum reaches this branch then
       if (lastWeight === 2) return max;
-      const span = isFloat ? fround(max - means[num - 1]!) : max - means[num - 1]!;
-      const r = max - ((cw - weight - 1.0) / (lastWeight / 2.0 - 1.0)) * span;
+      const t = (cw - weight - 1.0) / (lastWeight / 2.0 - 1.0);
+      const r = interpolate(max, means[num - 1]!, t);
       return isFloat ? fround(r) : r;
     }
 
-    // At an exact midpoint the reference advances to the next interval.
-    const midpoints = this.getMidpoints();
+    // Apache 5.2 adds adjacent float weights in uint32. A full-width midpoint
+    // index cannot reproduce the legacy scan when that sum can wrap.
+    const legacyFloat = apache52 && isFloat && cw >= TWO32;
+    const midpoints = legacyFloat ? null : this.getMidpoints();
     let start = 0;
     let weightSoFar = firstWeight / 2.0;
     if (midpoints) {
@@ -490,7 +498,7 @@ export abstract class TDigestBase {
     for (let i = start; i < num - 1; i++) {
       const wi = weights[i]!;
       const wj = weights[i + 1]!;
-      const dw = (wi + wj) / 2.0;
+      const dw = (legacyFloat ? (wi + wj) % TWO32 : wi + wj) / 2.0;
       if (weightSoFar + dw > weight) {
         // the target weight is between centroids i and i + 1
         let leftWeight = 0;
@@ -925,6 +933,12 @@ function checkSplitPoints(values: readonly number[]): void {
       throw new RangeError('Values must be unique and monotonically increasing');
     }
   }
+}
+
+// C++ interpolate: opposite signs can overflow the difference even when both endpoints are finite.
+function interpolate(a: number, b: number, t: number): number {
+  const span = b - a;
+  return Number.isFinite(span) ? a + t * span : a * (1 - t) + b * t;
 }
 
 function weightedAverage(x1: number, w1: number, x2: number, w2: number): number {

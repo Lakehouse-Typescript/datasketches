@@ -130,3 +130,8 @@ with lost precision.
 Weighted updates and merges check that integer totals remain safe integers and floating-point totals
 remain finite. An overflowing operation throws `RangeError` before changing the sketch. EBPPS also
 requires its inverse-weight scaling parameter to be finite.
+
+`TDigestFloat` stores each centroid weight in 32 bits. A merged digest can represent more than
+4,294,967,295 values by keeping centroids separate when their combined weight would exceed that
+limit. This can increase the serialized size. The default quantile calculation uses the full
+sum of adjacent weights. Only `interpolation: 'apache-5.2'` reproduces the older 32-bit wraparound.
