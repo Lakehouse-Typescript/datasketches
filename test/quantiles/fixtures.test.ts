@@ -1,7 +1,7 @@
 /*
  * Fixture tests: sketches serialized by the reference C++ library (compat/cpp/quantiles_ref.cpp)
  * and by Java (Qk128_n*_v*.sk, shipped with datasketches-cpp) must deserialize to sketches whose
- * queries return exactly the values the C++ library computes from the same bytes. Exact-mode
+ * retained samples reproduce the original C++ results before exact endpoints were added. Exact-mode
  * sketches built here from the same input must serialize byte-identically.
  */
 import { readFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import {
   QuantilesSketch,
   type AnyQuantilesSketch,
 } from '../../src/quantiles/index';
+import { legacyViewIfNeeded } from '../common/legacy-view';
 
 type Item = number | string;
 
@@ -148,19 +149,32 @@ describe('classic Quantiles reference fixtures', () => {
       const iter = [...sk];
       expect(iter.map((x) => x.item)).toEqual(e.iterItems);
       expect(iter.map((x) => x.weight)).toEqual(e.iterWeights);
-      const view = sk.getSortedView();
+      const current = sk.getSortedView();
+      expect(current.getItem(0)).toEqual(e.min);
+      expect(current.getItem(current.size() - 1)).toEqual(e.max);
+      expect(current.getTotalWeight()).toBe(e.n);
+      const legacy = legacyViewIfNeeded(sk);
+      const view = legacy ?? current;
+      const queries = legacy ?? sk;
       expect(view.getItems()).toEqual(e.viewItems);
       expect(view.getCumulativeWeights()).toEqual(e.viewCumWeights);
-      expect(e.rankPoints!.map((x) => sk.getRank(x, true))).toEqual(e.ranksIncl);
-      expect(e.rankPoints!.map((x) => sk.getRank(x, false))).toEqual(e.ranksExcl);
-      expect(sk.getRanks(e.rankPoints!)).toEqual(e.ranksIncl);
-      expect(sk.getRanks(e.rankPoints!, false)).toEqual(e.ranksExcl);
-      expect(sk.getQuantiles(e.fractions!, true)).toEqual(e.quantilesIncl);
-      expect(sk.getQuantiles(e.fractions!, false)).toEqual(e.quantilesExcl);
-      expect(sk.getCDF(e.splitPoints!, true)).toEqual(e.cdfIncl);
-      expect(sk.getCDF(e.splitPoints!, false)).toEqual(e.cdfExcl);
-      expect(sk.getPMF(e.splitPoints!, true)).toEqual(e.pmfIncl);
-      expect(sk.getPMF(e.splitPoints!, false)).toEqual(e.pmfExcl);
+      expect(e.rankPoints!.map((x) => queries.getRank(x, true))).toEqual(e.ranksIncl);
+      expect(e.rankPoints!.map((x) => queries.getRank(x, false))).toEqual(e.ranksExcl);
+      expect(queries.getRanks(e.rankPoints!)).toEqual(e.ranksIncl);
+      expect(queries.getRanks(e.rankPoints!, false)).toEqual(e.ranksExcl);
+      if (legacy) {
+        for (const inclusive of [true, false]) {
+          expect(sk.getRanks(e.rankPoints!, inclusive)).toEqual(
+            e.rankPoints!.map((x) => sk.getRank(x, inclusive)),
+          );
+        }
+      }
+      expect(queries.getQuantiles(e.fractions!, true)).toEqual(e.quantilesIncl);
+      expect(queries.getQuantiles(e.fractions!, false)).toEqual(e.quantilesExcl);
+      expect(queries.getCDF(e.splitPoints!, true)).toEqual(e.cdfIncl);
+      expect(queries.getCDF(e.splitPoints!, false)).toEqual(e.cdfExcl);
+      expect(queries.getPMF(e.splitPoints!, true)).toEqual(e.pmfIncl);
+      expect(queries.getPMF(e.splitPoints!, false)).toEqual(e.pmfExcl);
       // serializing sorts the base buffer again, exactly like the C++ library
       expect(serializeHex(sk)).toBe(e.reserialized);
     });

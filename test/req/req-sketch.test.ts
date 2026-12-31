@@ -342,6 +342,28 @@ describe('ReqSketch', () => {
     expect(Math.abs(sketch.getRank(500) - rank)).toBeLessThanOrEqual(0.02);
   });
 
+  it('restores a compacted endpoint without changing the retained items or total weight', () => {
+    for (const hra of [true, false]) {
+      const sketch = floats(12, hra, 1);
+      for (let i = 0; i < 1000; i++) {
+        sketch.update(hra ? i : 999 - i);
+      }
+      const missing = hra ? 0 : 999;
+      expect([...sketch].some(({ item }) => item === missing)).toBe(false);
+      for (const s of [sketch, ReqFloatsSketch.deserialize(sketch.serialize())]) {
+        expect(s.getQuantiles([0, 1])).toEqual([0, 999]);
+        expect(s.getRank(0)).toBe(0.001);
+        expect(s.getRank(999, false)).toBe(0.999);
+        expect(s.getRanks([0, 999])).toEqual([0.001, 1]);
+        expect(s.getCDF([0, 999], false)).toEqual([0, 0.999, 1]);
+        const view = s.getSortedView();
+        expect(view.getTotalWeight()).toBe(1000);
+        expect(view.size()).toBe(s.getNumRetained() + 1);
+        expect([...s].some(({ item }) => item === missing)).toBe(false);
+      }
+    }
+  });
+
   it('get_rank equivalence', () => {
     const sketch = new ReqIntsSketch({ random: rnd() });
     const n = 1000;

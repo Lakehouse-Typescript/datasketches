@@ -5,25 +5,25 @@
  *    every sketch and re-serializes it: the bytes must be identical (so the reference holds exactly the same
  *    state), and all query results (ranks, quantiles, CDF, PMF, rank bounds, RSE) are compared exactly.
  *    Python 5.2.0 truncates k to 8 bits, so sketches with k > 255 are only checked by step 2, and its
- *    get_RSE predates a reference fix, so the RSE is only checked by step 2.
+ *    get_RSE predates a reference fix, so the RSE is only checked by step 2. Python 5.2 queries
+ *    retained items only, which can omit the exact minimum or maximum after compaction.
  * 2. If a datasketches-cpp checkout is available (cppReferenceDir(): $DATASKETCHES_CPP or
  *    $DATASKETCHES_CPP_DIR) and g++ is installed, compat/cpp/req_verify.cpp is compiled against it and every
  *    discrete state remains exact and floating-point query results allow at most four ULPs.
  * 3. If the datasketches-java jar is available (javaReferenceJar(): $DATASKETCHES_JAVA_JAR),
  *    compat/java/req_verify.java reads the float sketches (Java's ReqSketch holds floats only; there is no
  *    Java REQ sketch of generic items) in both rank accuracy modes. The re-serialized bytes, n, min, max, the
- *    retained items and weights, rank bounds and RSE must be identical. Java answers rank, quantile, CDF and
- *    PMF queries from a sorted view that always includes the exact min and max items (C++ and this port use
- *    the retained items only), so those results are compared with the same kind of view built from the
- *    TypeScript sketch, and with the sketch's own results in exact mode, where both coincide.
+ *    retained items and weights, rank bounds, RSE and query results must be identical. Like current
+ *    C++, Java includes the exact minimum and maximum in the sorted view.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ByteWriter } from '../src/common/byte-io';
-import { numberComparator, stringComparator } from '../src/common/comparator';
-import { QuantilesSortedView } from '../src/common/quantiles-sorted-view';
+import { stringComparator } from '../src/common/comparator';
+import type { QuantilesSortedView } from '../src/common/quantiles-sorted-view';
+import { legacyViewIfNeeded } from '../test/common/legacy-view';
 import { Xoshiro128Random } from '../src/common/random';
 import { StringSerDe } from '../src/common/serde';
 import { expectNumericTreeWithinUlps } from './float-assertions';
@@ -167,7 +167,10 @@ interface Result {
   items?: [Item, number][];
 }
 
-function tsQueries(sketch: ReqSketchBase<Item>, type: ItemType): Record<string, unknown> {
+function tsQueries(
+  sketch: ReqSketchBase<Item> | QuantilesSortedView<Item>,
+  type: ItemType,
+): Record<string, unknown> {
   const probes = probesFor(type);
   const r: Record<string, unknown> = {};
   for (const inclusive of [false, true]) {
@@ -180,7 +183,7 @@ function tsQueries(sketch: ReqSketchBase<Item>, type: ItemType): Record<string, 
   return r;
 }
 
-function checkResult(r: Result, b: Built, checkRse = true, allowCppRounding = false): void {
+function checkResult(r: Result, b: Built, reference: 'cpp' | 'python'): void {
   const s = b.sketch;
   expect(r.n, b.name).toBe(s.getN());
   expect(r.k, b.name).toBe(s.getK());
@@ -189,8 +192,11 @@ function checkResult(r: Result, b: Built, checkRse = true, allowCppRounding = fa
   expect(r.is_empty, b.name).toBe(s.isEmpty());
   expect(r.is_estimation_mode, b.name).toBe(s.isEstimationMode());
   const compareNumbers = (actual: unknown, expected: unknown, label: string): void => {
-    if (allowCppRounding) expectNumericTreeWithinUlps(actual, expected, label);
-    else expect(actual, label).toEqual(expected);
+    if (reference === 'cpp') {
+      expectNumericTreeWithinUlps(actual, expected, label);
+    } else {
+      expect(actual, label).toEqual(expected);
+    }
   };
   compareNumbers(
     r.rank_lower_bounds,
@@ -202,7 +208,7 @@ function checkResult(r: Result, b: Built, checkRse = true, allowCppRounding = fa
     [1, 2, 3].map((sd) => RANKS.map((q) => s.getRankUpperBound(q, sd))),
     `${b.name} rank upper bounds`,
   );
-  if (checkRse) {
+  if (reference === 'cpp') {
     compareNumbers(
       r.rse,
       RANKS.map((q) => ReqFloatsSketch.getRSE(s.getK(), q, s.isHRA(), s.getN())),
@@ -213,7 +219,8 @@ function checkResult(r: Result, b: Built, checkRse = true, allowCppRounding = fa
   expect(r.items, b.name).toEqual([...s].map((e) => [e.item, e.weight]));
   expect(r.min, b.name).toBe(s.getMinItem());
   expect(r.max, b.name).toBe(s.getMaxItem());
-  for (const [name, expected] of Object.entries(tsQueries(s, b.type))) {
+  const queries = reference === 'python' ? (legacyViewIfNeeded(s) ?? s) : s;
+  for (const [name, expected] of Object.entries(tsQueries(queries, b.type))) {
     compareNumbers(r[name as keyof Result], expected, `${b.name} ${name}`);
   }
 }
@@ -243,7 +250,7 @@ describe.skipIf(!pythonAvailable())('REQ: TypeScript -> reference (Python datask
         expect(r.reserialized, b.name).toBe(expected);
       }
       // Python 5.2.0's get_RSE returned the lower rank bound; the current reference returns upper bound - rank
-      checkResult(r, b, false);
+      checkResult(r, b, 'python');
     });
   });
 });
@@ -256,46 +263,10 @@ describe.skipIf(verifier === undefined)('REQ: TypeScript -> reference (C++ datas
     for (const b of buildSketches()) {
       const file = writeSketch(dir, `${b.name}.sk`, serialize(b.sketch));
       const out = execFileSync(verifier!, [b.type, file, queriesFile(dir, b)], { encoding: 'utf8' });
-      checkResult(JSON.parse(out) as Result, b, true, true);
+      checkResult(JSON.parse(out) as Result, b, 'cpp');
     }
   });
 });
-
-/** A sorted view of the sketch that includes the exact min and max items, as Java builds it. */
-function javaStyleView(sketch: ReqSketchBase<number>): QuantilesSortedView<number> {
-  const runs: { items: number[]; weight: number }[] = [];
-  for (const { item, weight } of sketch) {
-    const last = runs[runs.length - 1];
-    if (last && last.weight === weight) last.items.push(item);
-    else runs.push({ items: [item], weight });
-  }
-  const view = new QuantilesSortedView<number>(numberComparator, true);
-  const min = sketch.getMinItem();
-  if (!runs.some((r) => r.items.includes(min))) view.addMin(min);
-  for (const r of runs)
-    view.add(
-      r.items.sort((a, b) => a - b),
-      0,
-      r.items.length,
-      r.weight,
-    );
-  view.convertToCumulativeWithMax(sketch.getMaxItem());
-  return view;
-}
-
-function javaStyleQueries(sketch: ReqSketchBase<number>): Record<string, unknown> {
-  const view = javaStyleView(sketch);
-  const probes = probesFor('float') as number[];
-  const r: Record<string, unknown> = {};
-  for (const inclusive of [false, true]) {
-    const sfx = inclusive ? '_inclusive' : '_exclusive';
-    r['ranks' + sfx] = probes.map((p) => view.getRank(p, inclusive));
-    r['quantiles' + sfx] = RANKS.map((q) => view.getQuantile(q, inclusive));
-    r['cdf' + sfx] = view.getCDF(probes, inclusive);
-    r['pmf' + sfx] = view.getPMF(probes, inclusive);
-  }
-  return r;
-}
 
 const sortedEntries = (entries: [Item, number][]): [Item, number][] =>
   entries.slice().sort((a, b) => a[1] - b[1] || (a[0] as number) - (b[0] as number));
@@ -352,8 +323,7 @@ describe.skipIf(javaJar === undefined)('REQ: TypeScript -> reference (Java datas
       expect(r.max, b.name).toBe(s.getMaxItem());
       // Java lists the items of a compactor in its own buffer order
       expect(sortedEntries(r.items!), b.name).toEqual(sortedEntries([...s].map((e) => [e.item, e.weight])));
-      expect(r, b.name).toMatchObject(javaStyleQueries(s));
-      if (!s.isEstimationMode()) expect(r, b.name).toMatchObject(tsQueries(b.sketch, 'float'));
+      expect(r, b.name).toMatchObject(tsQueries(b.sketch, 'float'));
     });
   });
 });

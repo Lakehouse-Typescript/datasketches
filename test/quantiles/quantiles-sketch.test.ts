@@ -158,6 +158,30 @@ describe('classic Quantiles sketch', () => {
     expect(total).toBe(n);
   });
 
+  it('restores both discarded endpoints in the view without changing retained items or bytes', () => {
+    const sketch = new QuantilesIntsSketch({ k: 2, random: new Xoshiro128Random(1) });
+    for (let i = 0; i < 8; i++) {
+      sketch.update(i);
+    }
+    const bytes = sketch.serialize();
+    const view = sketch.getSortedView();
+    expect(view.getItems()).toEqual([0, 1, 5, 7]);
+    expect(view.getCumulativeWeights()).toEqual([1, 4, 7, 8]);
+    expect(sketch.getQuantiles([0, 1])).toEqual([0, 7]);
+    expect(sketch.getRank(0)).toBe(1 / 8);
+    expect(sketch.getRank(7, false)).toBe(7 / 8);
+    expect(sketch.getPMF([0, 5])).toEqual([1 / 8, 6 / 8, 1 / 8]);
+    expect([...sketch]).toEqual([
+      { item: 1, weight: 4 },
+      { item: 5, weight: 4 },
+    ]);
+    expect(sketch.serialize()).toEqual(bytes);
+
+    sketch.update(0);
+    sketch.update(7);
+    expect(sketch.getSortedView().getCumulativeWeights()).toEqual([1, 5, 9, 10]);
+  });
+
   it('many items, exact mode', () => {
     const n = 100;
     const sketch = floats(128);

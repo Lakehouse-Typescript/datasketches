@@ -11,7 +11,6 @@ import {
   cdfToPmf,
   checkRank,
   checkRanks,
-  mapRanks,
   normalizeSplitPoints,
   QuantilesSortedView,
 } from '../common/quantiles-sorted-view';
@@ -275,9 +274,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
   getRank(item: T, inclusive = true): number {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
     const v = this.ops.normalizeQuery(item);
-    let weight = 0;
-    for (const compactor of this.compactors) weight += compactor.computeWeight(v, inclusive);
-    return weight / this.n;
+    return this.setupSortedView().getRankForNormalizedItem(v, inclusive);
   }
 
   /**
@@ -286,10 +283,6 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getRanks(items: ArrayLike<T>, inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    // For large batches, search one sorted view instead of every compactor for each item.
-    if (this.sortedView === null && items.length < this.numRetained) {
-      return mapRanks(items, (item) => this.getRank(item, inclusive));
-    }
     return QuantilesSortedView.ranksFromView(items, inclusive, this.ops.normalizeQuery, () =>
       this.setupSortedView(),
     );
@@ -390,17 +383,29 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
   }
 
   /**
-   * Sorted view of the retained items with their cumulative weights.
+   * Sorted view with cumulative weights, including the exact minimum and maximum
+   * even when compaction removed them from the retained items.
    * Has the side effect of sorting the lowest compactor of the sketch.
    */
   getSortedView(): QuantilesSortedView<T> {
     const c0 = this.compactors[0]!;
     if (!c0.sorted) c0.sort(); // allow this side effect
     const view = new QuantilesSortedView<T>(this.comparator, this.ops.floatingPoint, this.ops.normalizeQuery);
+    if (this.isEmpty()) {
+      return view;
+    }
+    // Each compactor is sorted, so only its first entry can reveal a retained minimum.
+    const min = this.minItem!;
+    const hasMin = this.compactors.some(
+      (c) => c.numItems > 0 && this.comparator(min, c.items![c.begin()]!) === 0,
+    );
+    if (!hasMin) {
+      view.addMin(min);
+    }
     for (const c of this.compactors) {
       if (c.numItems > 0) view.add(c.items!, c.begin(), c.end(), 2 ** c.lgWeight);
     }
-    view.convertToCumulative();
+    view.convertToCumulativeWithMax(this.maxItem!);
     return view;
   }
 

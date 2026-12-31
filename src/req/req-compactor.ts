@@ -157,33 +157,6 @@ export class ReqCompactor<T> {
     return this.hra ? this.capacity : this.numItems;
   }
 
-  /** Total weight of the items less than (or equal to, if inclusive) the given item. */
-  computeWeight(item: T, inclusive: boolean): number {
-    if (!this.sorted) this.sort(); // allow sorting as a side effect
-    const items = this.items;
-    if (items === null) return 0;
-    const cmp = this.comparator;
-    let lo = this.begin();
-    let hi = this.end();
-    const begin = lo;
-    if (inclusive) {
-      // upper bound: first item > item
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (cmp(item, items[mid]!) < 0) hi = mid;
-        else lo = mid + 1;
-      }
-    } else {
-      // lower bound: first item >= item
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (cmp(items[mid]!, item) < 0) lo = mid + 1;
-        else hi = mid;
-      }
-    }
-    return (lo - begin) * 2 ** this.lgWeight;
-  }
-
   /** Allocates the initial storage for items, unless the compactor has storage already. */
   reserve(): void {
     if (this.items === null) this.grow(2 * this.getNomCapacity());

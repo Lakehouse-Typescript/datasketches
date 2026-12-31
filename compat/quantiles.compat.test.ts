@@ -4,7 +4,7 @@
  * results; exact-mode sketches the reference builds from the same input must serialize to the
  * same bytes.
  *
- * - Python (`datasketches` package, C++ bindings): compat/python/quantiles_verify.py
+ * - Python 5.2 queries only retained samples, omitting endpoints lost in compaction.
  * - optionally, the C++ library itself: with DATASKETCHES_CPP pointing to a datasketches-cpp
  *   checkout, compat/cpp/quantiles_ref.cpp is compiled and run on the same files.
  * - optionally, datasketches-java: with DATASKETCHES_JAVA_JAR set, compat/java/quantiles_reference.java
@@ -25,6 +25,7 @@ import {
   QuantilesSketch,
   type AnyQuantilesSketch,
 } from '../src/quantiles/index';
+import { legacyViewIfNeeded } from '../test/common/legacy-view';
 import { checkAgainstJava, type JavaDump } from '../test/quantiles/java-semantics';
 import { javaReferenceJar, pythonAvailable, runPython, tempDir, writeSketch } from './helpers';
 import { compileCppReference } from './quantiles-cpp';
@@ -217,14 +218,15 @@ describe.skipIf(!pythonAvailable())('classic Quantiles: TypeScript -> reference 
       if (sk.isEmpty()) continue;
       expect(r.min, ctx).toBe(sk.getMinItem());
       expect(r.max, ctx).toBe(sk.getMaxItem());
-      expect(r.ranksIncl, ctx).toEqual(m.rankPoints.map((x) => sk.getRank(x, true)));
-      expect(r.ranksExcl, ctx).toEqual(m.rankPoints.map((x) => sk.getRank(x, false)));
-      expect(r.quantilesIncl, ctx).toEqual(sk.getQuantiles(m.fractions, true));
-      expect(r.quantilesExcl, ctx).toEqual(sk.getQuantiles(m.fractions, false));
-      expect(r.cdfIncl, ctx).toEqual(sk.getCDF(m.splitPoints, true));
-      expect(r.cdfExcl, ctx).toEqual(sk.getCDF(m.splitPoints, false));
-      expect(r.pmfIncl, ctx).toEqual(sk.getPMF(m.splitPoints, true));
-      expect(r.pmfExcl, ctx).toEqual(sk.getPMF(m.splitPoints, false));
+      const queries = legacyViewIfNeeded(sk) ?? sk;
+      expect(r.ranksIncl, ctx).toEqual(m.rankPoints.map((x) => queries.getRank(x, true)));
+      expect(r.ranksExcl, ctx).toEqual(m.rankPoints.map((x) => queries.getRank(x, false)));
+      expect(r.quantilesIncl, ctx).toEqual(queries.getQuantiles(m.fractions, true));
+      expect(r.quantilesExcl, ctx).toEqual(queries.getQuantiles(m.fractions, false));
+      expect(r.cdfIncl, ctx).toEqual(queries.getCDF(m.splitPoints, true));
+      expect(r.cdfExcl, ctx).toEqual(queries.getCDF(m.splitPoints, false));
+      expect(r.pmfIncl, ctx).toEqual(queries.getPMF(m.splitPoints, true));
+      expect(r.pmfExcl, ctx).toEqual(queries.getPMF(m.splitPoints, false));
     }
   });
 });
@@ -341,7 +343,7 @@ describe.skipIf(javaJar === undefined)('classic Quantiles: TypeScript -> dataske
     for (let i = 0; i < all.length; i++) {
       const c = all[i]!;
       // n, k, retained items and weights, min, max, re-serialization: exactly equal;
-      // ranks, quantiles, CDF, PMF: exactly equal to the emulation of Java's semantics
+      // Only Java's quantile rounding differs from current C++.
       checkAgainstJava(deserialize(c.type, serialize(c.sketch)), dumps[i]!, c.name);
     }
   });

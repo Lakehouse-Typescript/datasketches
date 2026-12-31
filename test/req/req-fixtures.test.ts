@@ -1,13 +1,13 @@
 /*
- * Fixture tests: sketches serialized by the reference C++ implementation (compat/cpp/req_fixtures.cpp)
- * and by Java deserialize here with identical query results, and exact-mode sketches built here from
- * the same input serialize to identical bytes.
+ * The stored C++ and Python 5.2 fixtures predate the change to include exact endpoints in REQ
+ * queries. Keep comparing their retained samples and check today's queries directly against Java.
+ * Exact-mode sketches built from the same input must serialize to identical bytes.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { numberComparator, stringComparator } from '../../src/common/comparator';
-import { QuantilesSortedView } from '../../src/common/quantiles-sorted-view';
+import { stringComparator } from '../../src/common/comparator';
+import { legacyViewIfNeeded } from '../common/legacy-view';
 import { Xoshiro128Random } from '../../src/common/random';
 import { StringSerDe } from '../../src/common/serde';
 import { ReqFloatsSketch, ReqIntsSketch, ReqSketch, type ReqSketchBase } from '../../src/req/index';
@@ -134,21 +134,29 @@ function checkQueries(sketch: ReqSketchBase<Item>, c: Case): void {
   expect(sketch.getMinItem()).toBe(c.min);
   expect(sketch.getMaxItem()).toBe(c.max);
   const probes = c.probes!;
-  expect(probes.map((p) => sketch.getRank(p))).toEqual(c.ranks_inclusive);
-  expect(probes.map((p) => sketch.getRank(p, false))).toEqual(c.ranks_exclusive);
-  expect(sketch.getRanks(probes)).toEqual(c.ranks_inclusive);
-  expect(sketch.getRanks(probes, false)).toEqual(c.ranks_exclusive);
-  expect(c.quantile_ranks.map((r) => sketch.getQuantile(r))).toEqual(c.quantiles_inclusive);
-  expect(c.quantile_ranks.map((r) => sketch.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
-  expect(sketch.getQuantiles(c.quantile_ranks, false)).toEqual(c.quantiles_exclusive);
-  expect(sketch.getCDF(probes)).toEqual(c.cdf_inclusive);
-  expect(sketch.getCDF(probes, false)).toEqual(c.cdf_exclusive);
-  expect(sketch.getPMF(probes)).toEqual(c.pmf_inclusive);
-  expect(sketch.getPMF(probes, false)).toEqual(c.pmf_exclusive);
+  const legacy = legacyViewIfNeeded(sketch);
+  const queries = legacy ?? sketch;
+  expect(probes.map((p) => queries.getRank(p))).toEqual(c.ranks_inclusive);
+  expect(probes.map((p) => queries.getRank(p, false))).toEqual(c.ranks_exclusive);
+  expect(c.quantile_ranks.map((r) => queries.getQuantile(r))).toEqual(c.quantiles_inclusive);
+  expect(c.quantile_ranks.map((r) => queries.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
+  expect(queries.getQuantiles(c.quantile_ranks, false)).toEqual(c.quantiles_exclusive);
+  expect(queries.getCDF(probes)).toEqual(c.cdf_inclusive);
+  expect(queries.getCDF(probes, false)).toEqual(c.cdf_exclusive);
+  expect(queries.getPMF(probes)).toEqual(c.pmf_inclusive);
+  expect(queries.getPMF(probes, false)).toEqual(c.pmf_exclusive);
   if (c.sorted_view) {
-    const view = [...sketch.getSortedView()].map((e) => [e.item, e.cumulativeWeight]);
+    const view = [...(legacy ?? sketch.getSortedView())].map((e) => [e.item, e.cumulativeWeight]);
     expect(view).toEqual(c.sorted_view);
   }
+  expect(queries.getRanks(probes)).toEqual(c.ranks_inclusive);
+  expect(queries.getRanks(probes, false)).toEqual(c.ranks_exclusive);
+  if (legacy) {
+    for (const inclusive of [true, false]) {
+      expect(sketch.getRanks(probes, inclusive)).toEqual(probes.map((p) => sketch.getRank(p, inclusive)));
+    }
+  }
+  expect(sketch.getQuantiles([0, 1])).toEqual([c.min, c.max]);
   let totalWeight = 0;
   let count = 0;
   for (const { weight } of sketch) {
@@ -221,28 +229,6 @@ interface JavaCase {
   rse?: number[];
 }
 
-/** A sorted view of the sketch that includes the exact min and max items, as Java builds it. */
-function javaStyleView(sketch: ReqFloatsSketch): QuantilesSortedView<number> {
-  const runs: { items: number[]; weight: number }[] = [];
-  for (const { item, weight } of sketch) {
-    const last = runs[runs.length - 1];
-    if (last && last.weight === weight) last.items.push(item);
-    else runs.push({ items: [item], weight });
-  }
-  const view = new QuantilesSortedView<number>(numberComparator, true);
-  const min = sketch.getMinItem();
-  if (!runs.some((r) => r.items.includes(min))) view.addMin(min);
-  for (const r of runs)
-    view.add(
-      r.items.sort((a, b) => a - b),
-      0,
-      r.items.length,
-      r.weight,
-    );
-  view.convertToCumulativeWithMax(sketch.getMaxItem());
-  return view;
-}
-
 describe('REQ fixtures from Java', () => {
   const java = JSON.parse(readFileSync(join(FIXTURES, 'req_java.json'), 'utf8')) as {
     ranks: number[];
@@ -268,25 +254,19 @@ describe('REQ fixtures from Java', () => {
         weight += e.weight;
       }
       expect(weight).toBe(c.n);
-      // Java answers REQ queries from a sorted view that always includes the exact min and max items;
-      // C++ (and this port) uses the retained items only. Both agree on the retained items and weights,
-      // so a view built like Java's from this sketch must reproduce Java's numbers exactly.
-      const view = javaStyleView(sketch);
       const probes = c.probes!;
-      expect(probes.map((p) => view.getRank(p))).toEqual(c.ranks_inclusive);
-      expect(probes.map((p) => view.getRank(p, false))).toEqual(c.ranks_exclusive);
-      expect(java.ranks.map((r) => view.getQuantile(r))).toEqual(c.quantiles_inclusive);
-      expect(java.ranks.map((r) => view.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
-      expect(view.getCDF(probes)).toEqual(c.cdf_inclusive);
-      expect(view.getCDF(probes, false)).toEqual(c.cdf_exclusive);
-      expect(view.getPMF(probes)).toEqual(c.pmf_inclusive);
-      expect(view.getPMF(probes, false)).toEqual(c.pmf_exclusive);
-      if (!sketch.isEstimationMode()) {
-        // without compaction min and max are retained, and the semantics coincide
-        expect(probes.map((p) => sketch.getRank(p))).toEqual(c.ranks_inclusive);
-        expect(java.ranks.map((r) => sketch.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
-        expect(sketch.getPMF(probes)).toEqual(c.pmf_inclusive);
-      }
+      expect(probes.map((p) => sketch.getRank(p))).toEqual(c.ranks_inclusive);
+      expect(probes.map((p) => sketch.getRank(p, false))).toEqual(c.ranks_exclusive);
+      expect(sketch.getRanks(probes)).toEqual(c.ranks_inclusive);
+      expect(sketch.getRanks(probes, false)).toEqual(c.ranks_exclusive);
+      expect(java.ranks.map((r) => sketch.getQuantile(r))).toEqual(c.quantiles_inclusive);
+      expect(java.ranks.map((r) => sketch.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
+      expect(sketch.getQuantiles(java.ranks)).toEqual(c.quantiles_inclusive);
+      expect(sketch.getQuantiles(java.ranks, false)).toEqual(c.quantiles_exclusive);
+      expect(sketch.getCDF(probes)).toEqual(c.cdf_inclusive);
+      expect(sketch.getCDF(probes, false)).toEqual(c.cdf_exclusive);
+      expect(sketch.getPMF(probes)).toEqual(c.pmf_inclusive);
+      expect(sketch.getPMF(probes, false)).toEqual(c.pmf_exclusive);
       for (const sd of [1, 2, 3] as const) {
         expect(java.ranks.map((r) => sketch.getRankLowerBound(r, sd))).toEqual(c[`rank_lower_bounds_${sd}`]);
         expect(java.ranks.map((r) => sketch.getRankUpperBound(r, sd))).toEqual(c[`rank_upper_bounds_${sd}`]);
@@ -346,15 +326,17 @@ describe('REQ fixtures from Python datasketches 5.2.0', () => {
       expect([1, 2, 3].map((sd) => c.ranks.map((r) => sketch.getRankUpperBound(r, sd)))).toEqual(
         c.rank_upper_bounds,
       );
+      const queries = legacyViewIfNeeded(sketch) ?? sketch;
+      expect(sketch.getQuantiles([0, 1])).toEqual([c.min, c.max]);
       const probes = c.probes;
-      expect(probes.map((p) => sketch.getRank(p))).toEqual(c.ranks_inclusive);
-      expect(probes.map((p) => sketch.getRank(p, false))).toEqual(c.ranks_exclusive);
-      expect(c.ranks.map((r) => sketch.getQuantile(r))).toEqual(c.quantiles_inclusive);
-      expect(c.ranks.map((r) => sketch.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
-      expect(sketch.getCDF(probes)).toEqual(c.cdf_inclusive);
-      expect(sketch.getCDF(probes, false)).toEqual(c.cdf_exclusive);
-      expect(sketch.getPMF(probes)).toEqual(c.pmf_inclusive);
-      expect(sketch.getPMF(probes, false)).toEqual(c.pmf_exclusive);
+      expect(probes.map((p) => queries.getRank(p))).toEqual(c.ranks_inclusive);
+      expect(probes.map((p) => queries.getRank(p, false))).toEqual(c.ranks_exclusive);
+      expect(c.ranks.map((r) => queries.getQuantile(r))).toEqual(c.quantiles_inclusive);
+      expect(c.ranks.map((r) => queries.getQuantile(r, false))).toEqual(c.quantiles_exclusive);
+      expect(queries.getCDF(probes)).toEqual(c.cdf_inclusive);
+      expect(queries.getCDF(probes, false)).toEqual(c.cdf_exclusive);
+      expect(queries.getPMF(probes)).toEqual(c.pmf_inclusive);
+      expect(queries.getPMF(probes, false)).toEqual(c.pmf_exclusive);
     });
   }
 });

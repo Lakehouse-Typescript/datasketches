@@ -3,7 +3,7 @@
  * QuantilesDoublesSketch in compact and updatable layouts and QuantilesItemsSketch<String>, for
  * several k and n. The sketch read here must hold exactly what Java holds (n, k, min, max,
  * retained items and weights in Java's iteration order), and Java's query results must be
- * reproduced exactly by emulating Java's (documented) query semantics on this sketch.
+ * reproduced exactly with Java's natural rank rounding for quantiles.
  * Comparisons with the C++ query semantics on the same images are in fixtures.test.ts.
  */
 import { readFileSync } from 'node:fs';
@@ -94,7 +94,7 @@ describe('classic Quantiles images written by Java', () => {
   });
 });
 
-describe('documented differences between Java and C++ query semantics', () => {
+describe('Java and C++ query semantics', () => {
   it('Java rounds the natural rank to 1e-7 before ceil/floor, C++ does not', () => {
     // items 1..100 (exact mode, so Java's min/max adjustment does not apply)
     const { fixture, bytes } = byName.get('doubles_k128_seq100_compact.sk')!;
@@ -125,19 +125,18 @@ describe('documented differences between Java and C++ query semantics', () => {
     expect(differences).toBeGreaterThan(0);
   });
 
-  it('Java includes the exact min and max in the sorted view, C++ does not', () => {
+  it('counts an exact minimum omitted by compaction like Java and current C++', () => {
     let checked = 0;
     for (const { fixture, bytes } of fixtures) {
       const e = fixture.expected;
-      if (fixture.type !== 'double' || !e.isEstimationMode) continue;
-      const sk = deserialize('double', bytes);
-      const view = sk.getSortedView();
-      if (view.getItem(0) === sk.getMinItem()) continue; // the min happens to be retained
+      if (fixture.type !== 'double' || !e.isEstimationMode || e.iterItems!.includes(e.min!)) {
+        continue;
+      }
       checked++;
-      // C++: no retained item <= min, so its rank is 0; Java counts the min itself
-      expect(sk.getRank(sk.getMinItem())).toBe(0);
+      const sk = deserialize('double', bytes);
+      expect(sk.getQuantile(0)).toBe(e.min);
+      expect(sk.getRank(sk.getMinItem())).toBe(1 / e.n);
       expect(e.ranksIncl![e.rankPoints!.indexOf(e.min!)]).toBe(1 / e.n);
-      // and Java's view has one more entry at the low end
       expect(e.viewItems![0]).toBe(e.min);
       expect(e.viewCumWeights![0]).toBe(1);
     }

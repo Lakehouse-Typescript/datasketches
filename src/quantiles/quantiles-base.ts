@@ -507,10 +507,23 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
 
   /* ------------------------------------ queries ------------------------------------------ */
 
+  // The base buffer and all active levels are sorted when building the view.
+  private isMinRetained(): boolean {
+    if (this.baseBufferCount > 0 && !this.less(this.minItem!, this.baseBuffer[0]!)) {
+      return true;
+    }
+    for (let lvl = 0; lvl < this.levels.length; lvl++) {
+      if (isBitSet(this.bitPattern, lvl) && !this.less(this.minItem!, this.levels[lvl]![0]!)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
-   * Returns the sorted view of this sketch: retained items in ascending order with their
-   * cumulative weights. Building it may sort the base buffer (a harmless side effect).
-   * The view is cached until the sketch changes.
+   * Returns the retained items and exact minimum and maximum in ascending order with their
+   * cumulative weights. Building the view may sort the base buffer. The view is cached until
+   * the sketch changes.
    */
   getSortedView(): QuantilesSortedView<T> {
     if (this.sortedView !== null) return this.sortedView;
@@ -523,13 +536,20 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
       this.isFloatingPoint(),
       this.queryItemConverter(),
     );
+    if (this.isEmpty()) {
+      this.sortedView = view;
+      return view;
+    }
+    if (!this.isMinRetained()) {
+      view.addMin(this.minItem!);
+    }
     view.add(this.baseBuffer, 0, this.baseBufferCount, 1);
     let weight = 1;
     for (let lvl = 0; lvl < this.levels.length; lvl++) {
       weight *= 2;
       if (isBitSet(this.bitPattern, lvl)) view.add(this.levels[lvl]!, 0, this.k, weight);
     }
-    view.convertToCumulative();
+    view.convertToCumulativeWithMax(this.maxItem!);
     this.sortedView = view;
     return view;
   }
