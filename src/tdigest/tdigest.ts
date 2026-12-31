@@ -12,6 +12,7 @@
 import { formatDouble } from '../common/format';
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import { crLog } from '../common/cr-math';
+import { checkedWeightSum } from '../common/weight';
 import { stableSortByMean } from './sort';
 
 const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
@@ -172,6 +173,7 @@ export abstract class TDigestBase {
 
   /** Buffers a finite value (compressing first if the buffer is full). @internal */
   protected insertValue(value: number): void {
+    checkedWeightSum(this.getTotalWeight(), 1, true);
     if (this.numBuffered === this.centroidsCapacity * BUFFER_MULTIPLIER) this.compress();
     if (this.numBuffered === this.buffer.length) {
       let cap = Math.min(Math.max(2 * this.numBuffered, 8), this.centroidsCapacity * BUFFER_MULTIPLIER);
@@ -186,12 +188,14 @@ export abstract class TDigestBase {
   /**
    * Merges another digest of the same type into this one.
    * @param other - digest to merge (left unchanged)
+   * @throws RangeError if the combined weight exceeds Number.MAX_SAFE_INTEGER
    */
   merge(other: this): void {
     if (!(other instanceof TDigestBase) || other.isFloat !== this.isFloat) {
       throw new TypeError('can only merge a t-Digest of the same type');
     }
     if (other.isEmpty()) return;
+    const totalWeight = checkedWeightSum(this.getTotalWeight(), other.getTotalWeight(), true);
     const total = this.numBuffered + other.numBuffered + other.numCentroids + this.numCentroids;
     ensureScratch(total);
     let n = 0;
@@ -210,7 +214,7 @@ export abstract class TDigestBase {
     // extreme centroid means are not the true min/max when those centroids have weight > 1
     if (other.min < this.min) this.min = other.min;
     if (this.max < other.max) this.max = other.max;
-    this.mergeBuffered(n, this.numBuffered + other.getTotalWeight());
+    this.mergeBuffered(n, totalWeight);
   }
 
   /** Processes buffered values and merges centroids if needed. */
@@ -221,14 +225,14 @@ export abstract class TDigestBase {
       scratchMeans[i] = this.buffer[i]!;
       scratchWeights[i] = 1;
     }
-    this.mergeBuffered(this.numBuffered, this.numBuffered);
+    this.mergeBuffered(this.numBuffered, this.getTotalWeight());
   }
 
   /**
    * Merges the first `count` scratch centroids and the centroids of this digest (C++ private
    * `merge(buffer, weight)`). The scratch must have room for the centroids of this digest.
    */
-  private mergeBuffered(count: number, weight: number): void {
+  private mergeBuffered(count: number, totalWeight: number): void {
     this.queryCount = 0;
     const isFloat = this.isFloat;
     let len = count;
@@ -239,9 +243,8 @@ export abstract class TDigestBase {
     this.numCentroids = 0;
     stableSortByMean(scratchMeans, scratchWeights, len, sortMeans, sortWeights);
     if (this.reverseMerge) reverse(scratchMeans, scratchWeights, 0, len);
-    // centroids_weight_ += weight, where weight has type W (uint32 for float)
-    this.centroidsWeight += isFloat ? weight % TWO32 : weight;
-    const cw = this.centroidsWeight;
+    this.centroidsWeight = totalWeight;
+    const cw = totalWeight;
     if (this.means.length < len)
       this.growCentroids(Math.max(len, Math.min(2 * this.means.length, this.centroidsCapacity)));
     const means = this.means;
@@ -255,11 +258,10 @@ export abstract class TDigestBase {
     let weightSoFar = 0;
     for (let i = 1; i < len; i++) {
       const w = scratchWeights[i]!;
-      let proposedWeight = weights[last]! + w;
-      if (isFloat) proposedWeight = proposedWeight % TWO32; // uint32 addition
+      const proposedWeight = weights[last]! + w;
       let addThis = false;
-      // C++: distance(begin, it) != 1 && distance(end, it) != 1 (the latter is always true)
-      if (i !== 1) {
+      // Only individual float centroids must fit uint32. Keep heavier pairs separate.
+      if (i !== 1 && (!isFloat || proposedWeight < TWO32)) {
         const q0 = weightSoFar / cw;
         const q2 = (weightSoFar + proposedWeight) / cw;
         const m0 = (q0 * (1 - q0)) / normalizer;
@@ -270,16 +272,15 @@ export abstract class TDigestBase {
         // centroid::add
         const m = means[last]!;
         const om = scratchMeans[i]!;
-        const nw = isFloat ? (weights[last]! + w) % TWO32 : weights[last]! + w;
-        weights[last] = nw;
+        weights[last] = proposedWeight;
         const delta = isFloat ? fround(om - m) : om - m;
         const product = isFloat ? fround(delta * fround(w)) : delta * w;
-        const increment = isFloat ? fround(product / fround(nw)) : product / nw;
+        const increment = isFloat ? fround(product / fround(proposedWeight)) : product / proposedWeight;
         const mean = m + increment;
         if (Number.isFinite(mean)) {
           means[last] = mean;
         } else {
-          const fraction = w / nw;
+          const fraction = w / proposedWeight;
           means[last] = Number.isFinite(delta) ? m + delta * fraction : m * (1 - fraction) + om * fraction;
         }
       } else {
@@ -299,8 +300,7 @@ export abstract class TDigestBase {
   }
 
   // Each centroid's midpoint is the weight before it plus half its own weight.
-  // Delay allocation for short percentile reports. Float quantile scans pay
-  // for a uint32 reduction at each step, so indexing pays off much sooner.
+  // Delay allocation for short percentile reports.
   private getMidpoints(): Float64Array | null {
     const threshold = this.isFloat ? 2 : 8;
     if (this.queryCount >= threshold) return this.midpoints;
@@ -315,9 +315,8 @@ export abstract class TDigestBase {
       const w = weights[i]!;
       midpoints[i] = total + w / 2;
       total += w;
-      // Preserve the original evaluation order if half-integers can round
-      // or the float digest's uint32 addition of adjacent weights can wrap.
-      if (total > 2 ** 52 || (this.isFloat && i > 0 && weights[i - 1]! + w >= TWO32)) {
+      // Preserve the original evaluation order if half-integers can round.
+      if (total > 2 ** 52) {
         this.midpoints = null;
         return null;
       }
@@ -491,7 +490,7 @@ export abstract class TDigestBase {
     for (let i = start; i < num - 1; i++) {
       const wi = weights[i]!;
       const wj = weights[i + 1]!;
-      const dw = (isFloat ? (wi + wj) % TWO32 : wi + wj) / 2.0;
+      const dw = (wi + wj) / 2.0;
       if (weightSoFar + dw > weight) {
         // the target weight is between centroids i and i + 1
         let leftWeight = 0;
@@ -780,7 +779,9 @@ export abstract class TDigestBase {
       weights[i] = weight;
       totalWeight += weight;
     }
-    if (!Number.isSafeInteger(totalWeight)) throw new SketchFormatError('total weight exceeds 2^53');
+    if (!Number.isSafeInteger(totalWeight + numBuffered)) {
+      throw new SketchFormatError('total weight exceeds the safe integer range');
+    }
     const buffer = td.newValues(numBuffered);
     for (let i = 0; i < numBuffered; i++) {
       const value = readValue();
@@ -1026,6 +1027,8 @@ export class TDigestDouble extends TDigestBase {
  * t-Digest of 32-bit floating point values (C++ `tdigest<float>`, Python `tdigest_float`).
  * Values are rounded to single precision and all arithmetic is done like the C++ `float` code.
  * NaN and infinite values are ignored.
+ * Each centroid stores a 32-bit weight. For streams of several billion values or more,
+ * consider {@link TDigestDouble} to avoid retaining extra centroids.
  */
 export class TDigestFloat extends TDigestBase {
   /**

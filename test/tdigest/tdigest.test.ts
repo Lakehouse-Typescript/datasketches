@@ -198,18 +198,69 @@ describe('t-Digest', () => {
     expect(td.getQuantile((n - 5) / n)).toBe(35);
   });
 
-  it('preserves uint32 addition of adjacent float weights on repeated queries', () => {
+  it('interpolates between float centroids whose weights add up to 2^32', () => {
     const source = new TDigestFloat();
     for (const x of [0, 10, 20, 30]) source.update(x);
     const bytes = source.serialize();
     const view = new DataView(bytes.buffer, bytes.byteOffset);
-    // Two middle centroids whose combined weight wraps to zero.
     const firstWeight = MIN_OFFSET + 2 * 4 + 4;
     view.setUint32(firstWeight + 8, 2 ** 31, true);
     view.setUint32(firstWeight + 16, 2 ** 31, true);
     const td = TDigestFloat.deserialize(bytes);
-    const quantile = td.getQuantile(0.75);
-    expect(td.getQuantile(0.75)).toBe(quantile);
+    // Both the initial scan and the cached midpoint search must use the full sum.
+    expect(td.getQuantile(0.5)).toBe(15);
+    expect(td.getQuantile(0.5)).toBe(15);
+    expect(td.getQuantile(0.4)).toBe(13);
+    expect(td.getQuantile(0.6)).toBe(17);
+  });
+
+  it('keeps the full weight when merging a float digest into a buffered digest', () => {
+    const source = new TDigestFloat();
+    for (let i = 0; i < 1024; i++) source.update(i);
+    for (let i = 0; i < 22; i++) source.merge(source);
+    expect(source.getTotalWeight()).toBe(2 ** 32);
+
+    const td = new TDigestFloat();
+    td.update(-1);
+    td.merge(source);
+    expect(td.getTotalWeight()).toBe(2 ** 32 + 1);
+    expect(td.getRank(512)).toBeCloseTo(0.5, 1);
+    const copy = TDigestFloat.deserialize(td.serialize());
+    expect(copy.getTotalWeight()).toBe(td.getTotalWeight());
+    expect(copy.getMinValue()).toBe(-1);
+    expect(copy.getMaxValue()).toBe(1023);
+  });
+
+  it('keeps individual float centroid weights representable through repeated merges', () => {
+    const td = new TDigestFloat({ k: 100 });
+    for (let i = 0; i < 1024; i++) td.update(i / 1024);
+    for (let i = 10; i < 40; i++) td.merge(td);
+
+    const centroids = [...td];
+    expect(td.getTotalWeight()).toBe(2 ** 40);
+    expect(centroids.every(({ weight }) => weight > 0 && weight < 2 ** 32)).toBe(true);
+    expect(centroids.reduce((sum, c) => sum + c.weight, 0)).toBe(td.getTotalWeight());
+    const copy = TDigestFloat.deserialize(td.serialize());
+    expect([...copy]).toEqual(centroids);
+    expect(copy.getQuantile(0.5)).toBeCloseTo(0.5, 1);
+  });
+
+  it('rejects unsafe total weights before changing a digest, including buffered values', () => {
+    const td = sketchFromCentroids(0, 10, [
+      [0, Number.MAX_SAFE_INTEGER - 2],
+      [10, 1],
+    ]);
+    td.update(20);
+    const bytes = td.serialize(true);
+    const other = new TDigestDouble();
+    other.update(-1);
+    expect(() => td.merge(other)).toThrow(RangeError);
+    expect(() => td.update(30)).toThrow(RangeError);
+    expect(td.serialize(true)).toEqual(bytes);
+    expect(TDigestDouble.deserialize(bytes).getTotalWeight()).toBe(Number.MAX_SAFE_INTEGER);
+
+    writeU64(bytes, FIRST_CENTROID_WEIGHT_OFFSET, Number.MAX_SAFE_INTEGER - 1);
+    expect(() => TDigestDouble.deserialize(bytes)).toThrow(SketchFormatError);
   });
 
   it('rank - two values', () => {
