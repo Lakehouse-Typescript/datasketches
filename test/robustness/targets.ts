@@ -735,11 +735,15 @@ function exerciseDensity(sk: any, makeFresh: (k: number, dim: number) => any): v
     const q = new Array<number>(sk.getDim()).fill(0.5);
     sk.getEstimate(q);
     const fresh = makeFresh(sk.getK(), sk.getDim());
-    fresh.update(q);
+    if (sk.getN() < Number.MAX_SAFE_INTEGER) {
+      fresh.update(q);
+    }
     fresh.merge(sk);
     // a compaction may drop every point (e.g. NaN coordinates), as in the reference
     if (!fresh.isEmpty()) fresh.getEstimate(q);
-    for (let i = 0; i < 30; ++i) fresh.update(q.map((x) => x + i));
+    for (let i = 0; i < 30 && fresh.getN() < Number.MAX_SAFE_INTEGER; ++i) {
+      fresh.update(q.map((x) => x + i));
+    }
     fresh.serialize();
   }
 }

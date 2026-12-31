@@ -105,6 +105,37 @@ describe('DensitySketch (C++ density_sketch_test)', () => {
         }
       }
     });
+
+    it(`${Sketch.name} respects the C++ limit of 63 levels on read, merge and update`, () => {
+      const sk = new Sketch({ k: 2, dim: 1 });
+      sk.update([1]);
+      const single = sk.serialize();
+      const atHeight = (height: number) => {
+        const bytes = new Uint8Array(single.length + 4 * height);
+        bytes.set(single.subarray(0, 24));
+        new DataView(bytes.buffer).setBigUint64(16, 1n << 45n, true);
+        bytes.set(single.subarray(24), 24 + 4 * height);
+        return bytes;
+      };
+      const last = atHeight(62);
+      const full: DensitySketchBase<DensityPointArray> = Sketch.deserialize(last, {
+        random: new Xoshiro128Random(2),
+      });
+      expect(full.serialize()).toEqual(last);
+      // Reach the compaction threshold with all points already at the highest level.
+      for (let i = 0; i < 7; i++) {
+        full.merge(full);
+      }
+      expect(full.getNumRetained()).toBe(128);
+      // A full top level still permits compaction of lower levels.
+      for (let i = 0; i < 3; i++) {
+        full.update([1]);
+      }
+      const copy = Sketch.deserialize(full.serialize());
+      expect(copy.getN()).toBe(2 ** 52 + 3);
+      expect(copy.getNumRetained()).toBe(130);
+      expect(() => Sketch.deserialize(atHeight(63))).toThrow(SketchFormatError);
+    });
   }
 
   it('uses the first random sign to break an even split for isolated points', () => {

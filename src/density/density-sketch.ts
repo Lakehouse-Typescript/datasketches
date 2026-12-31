@@ -19,6 +19,7 @@ const SERIAL_VERSION = 1;
 const EMPTY_FLAG_MASK = 1 << 2;
 const MAX_K = 0xffff;
 const MAX_DIM = 0xffffffff;
+const MAX_LEVELS = 63; // C++ density_constants::MAX_LEVELS
 
 /** Options for {@link DensitySketch} and {@link DensityFloatSketch}. */
 export interface DensitySketchOptions {
@@ -126,7 +127,7 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       throw new RangeError('dimension mismatch');
     }
     this.checkNIncrease(1);
-    while (this.numRetained >= this.k * this.levels.length) this.compact();
+    this.compactAsNeeded();
     const p = this.newPoint(this.dim);
     for (let i = 0; i < this.dim; ++i) p[i] = point[i]!;
     this.levels[0]!.push(p);
@@ -146,16 +147,21 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     if (other.isEmpty()) return;
     if (other.dim !== this.dim) throw new Error('dimension mismatch');
     this.checkNIncrease(other.n);
-    const otherLevels = other.levels.map((lvl) => lvl.slice());
-    while (this.levels.length < otherLevels.length) this.levels.push([]);
-    for (let height = 0; height < otherLevels.length; ++height) {
-      // retained points are never modified, so they can be shared
+    for (let height = 0; height < other.levels.length; ++height) {
+      if (height === this.levels.length) {
+        this.levels.push([]);
+      }
+      const src = other.levels[height]!;
       const dst = this.levels[height]!;
-      for (const p of otherLevels[height]!) dst.push(p);
+      // Points are immutable. Capture the original length so self-merges copy each point once.
+      const size = src.length;
+      for (let i = 0; i < size; ++i) {
+        dst.push(src[i]!);
+      }
     }
     this.numRetained += other.numRetained;
     this.n += other.n;
-    while (this.numRetained >= this.k * this.levels.length) this.compact();
+    this.compactAsNeeded();
   }
 
   /**
@@ -189,12 +195,18 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     }
   }
 
-  private compact(): void {
-    for (let height = 0; height < this.levels.length; ++height) {
+  private compactAsNeeded(): void {
+    // Compaction only moves points upward, so each level needs at most one visit.
+    // Keep the top level intact when promoting it would exceed the C++ format limit.
+    for (let height = 0; height < this.levels.length && height + 1 < MAX_LEVELS; ++height) {
+      if (this.numRetained < this.k * this.levels.length) {
+        return;
+      }
       if (this.levels[height]!.length >= this.k) {
-        if (height + 1 >= this.levels.length) this.levels.push([]);
+        if (height + 1 === this.levels.length) {
+          this.levels.push([]);
+        }
         this.compactLevel(height);
-        break;
       }
     }
   }
@@ -303,6 +315,9 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     const levels: P[][] = [];
     let numToRead = numRetained;
     while (numToRead > 0) {
+      if (levels.length >= MAX_LEVELS) {
+        throw new SketchFormatError(`Density sketch exceeds ${MAX_LEVELS} levels`);
+      }
       const levelSize = rd.u32();
       if (levelSize > numToRead) {
         throw new SketchFormatError('Error deserializing sketch: Incorrect number of items read');
