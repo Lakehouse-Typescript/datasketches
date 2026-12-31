@@ -19,12 +19,24 @@ export function checkRank(rank: number): void {
   }
 }
 
-function rankCount(ranks: ArrayLike<number>): number {
-  const length = ranks.length;
+function rankCount(queries: ArrayLike<unknown>): number {
+  const length = queries.length;
   if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
     throw new RangeError('Expected a valid array length for ranks');
   }
   return length;
+}
+
+/** Preserve array holes without letting TypedArray.map coerce fractional ranks. @internal */
+export function mapRanks<T>(items: ArrayLike<T>, rank: (item: T) => number): number[] {
+  const length = rankCount(items);
+  const ranks = new Array<number>(length);
+  const array = Array.isArray(items);
+  for (let i = 0; i < length; i++) {
+    if (array && !(i in items)) continue;
+    ranks[i] = rank(items[i]!);
+  }
+  return ranks;
 }
 
 /** Sorting can change the serialized sketch, so validate the whole request first. */

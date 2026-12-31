@@ -100,10 +100,15 @@ for (const batch of trips.batches) {
   if (column) durations.updateBatch(column);
 }
 console.log(durations.getN(), durations.getQuantile(0.5)); // 3, 60
+console.log(durations.getRanks(Int32Array.of(60, 30, 60))); // [2/3, 1/3, 2/3]
 ```
 
-For a typed array, supply `{ validity, bitOffset }` to select valid rows
-using the same bit order as `updateInt64s`. Arrow vectors carry their own bitmap.
+KLL and REQ accept typed arrays in `getRanks`. The result is a plain
+`number[]` so fractional ranks keep their precision even for integer inputs.
+Queries keep their input order and can repeat.
+
+When calling `updateBatch` with a typed array, supply `{ validity, bitOffset }`
+to select valid rows using the same bit order as `updateInt64s`. Arrow vectors carry their own bitmap.
 Use a seeded random source to reproduce the compaction choices of a scalar loop.
 
 ## Read a sketch inside a larger buffer

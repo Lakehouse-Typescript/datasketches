@@ -11,6 +11,7 @@ import {
   checkRank,
   checkRanks,
   checkSplitPoints,
+  mapRanks,
   QuantilesSortedView,
 } from '../common/quantiles-sorted-view';
 import { defaultRandom, type RandomSource } from '../common/random';
@@ -279,12 +280,19 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
   }
 
   /**
-   * Approximate normalized ranks of the given items.
+   * Approximate normalized ranks in input order. Returns a plain number array even for typed arrays.
    * @throws Error if the sketch is empty
    */
-  getRanks(items: readonly T[], inclusive = true): number[] {
+  getRanks(items: ArrayLike<T>, inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    return items.map((item) => this.getRank(item, inclusive));
+    // For large batches, search one sorted view instead of every compactor for each item.
+    if (this.sortedView === null && items.length < this.numRetained) {
+      return mapRanks(items, (item) => this.getRank(item, inclusive));
+    }
+    return mapRanks(items, (item) => {
+      const value = this.ops.normalizeQuery(item);
+      return this.setupSortedView().getRank(value, inclusive);
+    });
   }
 
   /**

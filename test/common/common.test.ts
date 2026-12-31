@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { KllDoublesSketch } from '../../src/kll/index';
+import { KllDoublesSketch, KllFloatsSketch, KllIntsSketch } from '../../src/kll/index';
 import { QuantilesDoublesSketch } from '../../src/quantiles/index';
-import { ReqFloatsSketch } from '../../src/req/index';
+import { ReqFloatsSketch, ReqIntsSketch } from '../../src/req/index';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
   clz64,
@@ -272,6 +272,51 @@ describe('QuantilesSortedView', () => {
     expect(v.getCDF([2, 3], false)).toEqual([0.25, 0.5, 1]);
     expect(() => v.getCDF([3, 2])).toThrow(RangeError);
     expect(() => v.getCDF([NaN])).toThrow(RangeError);
+  });
+
+  it('keeps fractional ranks in plain arrays for typed queries', () => {
+    for (const sketch of [new KllIntsSketch(), new ReqIntsSketch()]) {
+      const items = Int32Array.of(99, 20, 10, 20, 30, 0, 99).subarray(1, 6);
+      expect(() => sketch.getRanks(items)).toThrow(/empty/);
+      for (const n of [10, 20, 30]) sketch.update(n);
+      expect(sketch.getRanks(items)).toStrictEqual([2 / 3, 1 / 3, 2 / 3, 1, 0]);
+      expect(sketch.getRanks(Float32Array.from(items), false)).toStrictEqual([1 / 3, 0, 1 / 3, 2 / 3, 0]);
+      expect(sketch.getRanks(new Uint8Array())).toStrictEqual([]);
+      expect(sketch.getRanks({ 0: 20, length: 1 })).toStrictEqual([2 / 3]);
+      expect(() => sketch.getRanks({ length: 1.5 })).toThrow(RangeError);
+      const sparse = new Array<number>(3);
+      sparse[1] = 20;
+      expect(sketch.getRanks(sparse)).toStrictEqual(sparse.map((item) => sketch.getRank(item)));
+    }
+  });
+
+  it('leaves the sketch unsorted if the first rank query is invalid', () => {
+    for (const sketch of [new KllIntsSketch(), new ReqIntsSketch()]) {
+      for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
+      const before = sketch.serialize();
+      expect(() => sketch.getRanks(['bad' as unknown as number, 2, 3, 4, 5])).toThrow(TypeError);
+      expect(sketch.serialize()).toEqual(before);
+    }
+  });
+
+  it('matches scalar ranks before and after updates for compacted float sketches', () => {
+    const probes = Float64Array.from({ length: 1024 }, (_, i) => ((i * 17) % 103) + 1e-8);
+    for (const sketch of [
+      new KllFloatsSketch({ random: new Xoshiro128Random(1) }),
+      new ReqFloatsSketch({ random: new Xoshiro128Random(2) }),
+      new ReqFloatsSketch({ hra: false, random: new Xoshiro128Random(3) }),
+    ]) {
+      for (let i = 0; i < 5000; i++) sketch.update(i % 101);
+      for (const inclusive of [true, false]) {
+        expect(sketch.getRanks(probes, inclusive)).toStrictEqual(
+          Array.from(probes, (item) => sketch.getRank(item, inclusive)),
+        );
+        sketch.update(0);
+        expect(sketch.getRanks([1, 1, 0], inclusive)).toEqual(
+          [1, 1, 0].map((item) => sketch.getRank(item, inclusive)),
+        );
+      }
+    }
   });
 
   it('checks direct and bulk quantile ranks and preserves typed-array order', () => {

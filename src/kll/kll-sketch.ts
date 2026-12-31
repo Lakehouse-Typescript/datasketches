@@ -21,6 +21,7 @@ import {
   checkRank,
   checkRanks,
   checkSplitPoints,
+  mapRanks,
   QuantilesSortedView,
   type KolmogorovSmirnovSketch,
 } from '../common/quantiles-sorted-view';
@@ -361,13 +362,15 @@ export abstract class KllSketchBase<T> implements Iterable<KllSketchEntry<T>>, K
   }
 
   /**
-   * Approximate normalized ranks of the given items.
+   * Approximate normalized ranks in input order. Returns a plain number array even for typed arrays.
    * @throws Error if the sketch is empty
    */
-  getRanks(items: readonly T[], inclusive = true): number[] {
+  getRanks(items: ArrayLike<T>, inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    const view = this.setupSortedView();
-    return items.map((item) => view.getRank(this.ops.normalizeQuery(item), inclusive));
+    return mapRanks(items, (item) => {
+      const value = this.ops.normalizeQuery(item);
+      return this.setupSortedView().getRank(value, inclusive);
+    });
   }
 
   /**
