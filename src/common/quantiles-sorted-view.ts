@@ -72,8 +72,8 @@ const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
  * Repeated queries against an unchanged sketch are faster through a view.
  */
 export class QuantilesSortedView<T> {
-  private items: T[] = [];
-  private weights: number[] = []; // per-entry weights until converted, then cumulative
+  private readonly items: T[] = [];
+  private readonly weights: number[] = []; // per-entry weights until converted, then cumulative
   private totalWeight = 0;
   private minAdded = false;
   private readonly comparator: Comparator<T>;
@@ -95,45 +95,40 @@ export class QuantilesSortedView<T> {
    */
   add(src: ArrayLike<T>, start: number, end: number, weight: number): void {
     if (start >= end) return;
-    const sizeBefore = this.items.length;
-    if (sizeBefore <= (this.minAdded ? 1 : 0)) {
+    const items = this.items;
+    const weights = this.weights;
+    const size = items.length;
+    const first = this.minAdded ? 1 : 0; // Keep KLL's exact minimum at index zero.
+    const cmp = this.comparator;
+    if (size <= first || cmp(src[start]!, items[size - 1]!) >= 0) {
       for (let i = start; i < end; i++) {
-        this.items.push(src[i]!);
-        this.weights.push(weight);
+        items.push(src[i]!);
+        weights.push(weight);
       }
       return;
     }
-    // std::merge semantics: take from the second range only if strictly less
-    const total = sizeBefore + (end - start);
-    const mItems = new Array<T>(total);
-    const mWeights = new Array<number>(total);
-    let i = 0;
-    let j = start;
-    let k = 0;
-    const cmp = this.comparator;
-    const items = this.items;
-    const weights = this.weights;
-    while (i < sizeBefore && j < end) {
-      if (cmp(src[j]!, items[i]!) < 0) {
-        mItems[k] = src[j]!;
-        mWeights[k++] = weight;
-        j++;
+
+    // Merge from the end so we can reuse both arrays without overwriting unread items.
+    // Equal items from the new run go last, even at the boundary between runs.
+    const prepend = cmp(src[end - 1]!, items[first]!) < 0;
+    let i = size - 1;
+    let j = end - 1;
+    let k = size + (end - start);
+    items.length = k;
+    weights.length = k;
+    while (i >= first && j >= start) {
+      if (prepend || cmp(src[j]!, items[i]!) < 0) {
+        items[--k] = items[i]!;
+        weights[k] = weights[i--]!;
       } else {
-        mItems[k] = items[i]!;
-        mWeights[k++] = weights[i]!;
-        i++;
+        items[--k] = src[j--]!;
+        weights[k] = weight;
       }
     }
-    while (i < sizeBefore) {
-      mItems[k] = items[i]!;
-      mWeights[k++] = weights[i++]!;
+    while (j >= start) {
+      items[--k] = src[j--]!;
+      weights[k] = weight;
     }
-    while (j < end) {
-      mItems[k] = src[j++]!;
-      mWeights[k++] = weight;
-    }
-    this.items = mItems;
-    this.weights = mWeights;
   }
 
   /**

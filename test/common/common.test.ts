@@ -219,6 +219,52 @@ describe('QuantilesSortedView', () => {
     expect([...v].map((e) => e.item)).toEqual([1, 2, 3, 3, 4, 5]);
   });
 
+  it('uses only boundary comparisons for disjoint runs in either order', () => {
+    const runs = 8;
+    const width = 32;
+    for (const direction of [1, -1]) {
+      let comparisons = 0;
+      const v = new QuantilesSortedView<number>((a, b) => {
+        comparisons++;
+        return a - b;
+      });
+      const expected: number[] = [];
+      for (let i = 0; i < runs; i++) {
+        const run = Float64Array.from({ length: width }, (_, j) => direction * i * width + j);
+        v.add(run, 0, run.length, 2 ** i);
+        expected.push(...run);
+      }
+      v.convertToCumulative();
+      expect(comparisons).toBeLessThanOrEqual(2 * (runs - 1));
+      expect(v.getItems()).toEqual(expected.sort(numberComparator));
+      expect(v.getTotalWeight()).toBe(width * (2 ** runs - 1));
+    }
+  });
+
+  it('keeps ties stable across sliced runs with a descending comparator', () => {
+    const v = new QuantilesSortedView<string>((a, b) => b.charCodeAt(0) - a.charCodeAt(0));
+    v.add(['8a', '5a'], 0, 2, 1);
+    v.add(['x', '5b', '2b', 'x'], 1, 3, 2);
+    v.add(['x', '9c', '8c', 'x'], 1, 3, 4);
+    v.add(['x', '8d', '5d', '3d', 'x'], 1, 4, 8);
+    v.convertToCumulative();
+    expect(v.getItems()).toEqual(['9c', '8a', '8c', '8d', '5a', '5b', '5d', '3d', '2b']);
+    expect(v.getCumulativeWeights()).toEqual([4, 5, 9, 17, 18, 20, 28, 36, 38]);
+  });
+
+  it('keeps exact endpoints when a later run precedes all retained items', () => {
+    const v = new QuantilesSortedView<number>(numberComparator, true);
+    v.addMin(0);
+    const items = Float64Array.of(9, 5, 7, 1, 3, 8);
+    v.add(items, 1, 3, 2);
+    v.add(items, 3, 3, 4);
+    v.add(items, 3, 5, 8);
+    v.convertToCumulativeWithMax(10);
+    expect(v.getItems()).toEqual([0, 1, 3, 5, 7, 10]);
+    expect(v.getCumulativeWeights()).toEqual([1, 8, 16, 18, 19, 20]);
+    expect([...items]).toEqual([9, 5, 7, 1, 3, 8]);
+  });
+
   it('CDF / PMF', () => {
     const v = view([1, 2, 3, 4], [1, 1, 1, 1]);
     expect(v.getCDF([2, 3])).toEqual([0.5, 0.75, 1]);
