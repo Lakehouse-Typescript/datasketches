@@ -138,8 +138,8 @@ export class BloomFilter {
   private readonly invCapacity: number;
   private numBitsSet = 0;
   /**
-   * True when numBitsSet is not counted yet but the filter is clean: an image read with the dirty
-   * marker is counted on first need (C++ counts at deserialization; the observable state is the same).
+   * A filter read with the dirty marker or produced by a set operation is clean on the wire.
+   * Its exact count can wait until an accessor or serialization needs it.
    */
   private countPending = false;
   private dirty = false;
@@ -571,9 +571,7 @@ export class BloomFilter {
       const a = this.allocate();
       for (let i = 0; i < a.length; i++) a[i] = a[i]! | b[i]!;
     }
-    this.numBitsSet = this.countBitsSet();
-    this.dirty = false;
-    this.countPending = false;
+    this.deferCount();
   }
 
   /**
@@ -585,13 +583,12 @@ export class BloomFilter {
     this.checkCompatible(other);
     const a = this.words;
     const b = other.words;
-    if (a !== null) {
-      if (b === null) a.fill(0);
-      else for (let i = 0; i < a.length; i++) a[i] = a[i]! & b[i]!;
+    if (a === null || b === null) {
+      this.reset();
+      return;
     }
-    this.numBitsSet = this.countBitsSet();
-    this.dirty = false;
-    this.countPending = false;
+    for (let i = 0; i < a.length; i++) a[i] = a[i]! & b[i]!;
+    this.deferCount();
   }
 
   /**
@@ -603,24 +600,26 @@ export class BloomFilter {
     const a = this.words;
     const b = other.words;
     if (a !== null && b !== null) for (let i = 0; i < a.length; i++) a[i] = a[i]! & ~b[i]!;
-    this.numBitsSet = this.countBitsSet();
-    this.dirty = false;
-    this.countPending = false;
+    this.deferCount();
   }
 
   /** Inverts every bit, approximately inverting set membership. */
   invert(): void {
     const a = this.allocate();
     for (let i = 0; i < a.length; i++) a[i] = ~a[i]!;
-    this.numBitsSet = popcountWords(a);
-    this.dirty = false;
-    this.countPending = false;
+    if (this.dirty || this.countPending) this.deferCount();
+    else this.numBitsSet = this.capacityBits - this.numBitsSet;
   }
 
   private checkCompatible(other: BloomFilter): void {
     if (!this.isCompatible(other)) {
       throw new Error('Incompatible bloom filters: seeds, numbers of hashes or sizes differ');
     }
+  }
+
+  private deferCount(): void {
+    this.dirty = false;
+    this.countPending = this.words !== null;
   }
 
   private resolveCount(): void {
@@ -718,7 +717,7 @@ export class BloomFilter {
     const bits = r.bytesCopy(numLongs * 8);
     const bf = new BloomFilter(numBits, numHashes, seed, bits);
     if (rawLo === 0xffffffff && rawHi === 0xffffffff) {
-      bf.countPending = true; // the dirty marker: counted when first needed
+      bf.deferCount();
       return bf;
     }
     const counted = bf.countBitsSet();

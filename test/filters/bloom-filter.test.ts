@@ -269,6 +269,43 @@ describe('BloomFilter operations', () => {
     for (let i = 50; i < 100; i++) expect(a.query(i)).toBe(false);
   });
 
+  it('defers the bit count across chained set operations and queries', () => {
+    const a = BloomFilter.createBySize(4096, 3, 9);
+    const b = a.copy();
+    a.update(1);
+    b.update(2);
+    a.union(b);
+    expect(a.query(2)).toBe(true);
+    expect(a['countPending']).toBe(true);
+    a.intersect(b);
+    expect(a['countPending']).toBe(true);
+    a.invert();
+    expect(a.query(2)).toBe(false);
+    expect(a['countPending']).toBe(true);
+    expect(a.getBitsUsed()).toBe(a.getCapacity() - b.getBitsUsed());
+    a.invert();
+    expect(a.serialize()).toEqual(b.serialize());
+    a.difference(b);
+    expect(a['countPending']).toBe(true);
+    expect(a.query(2)).toBe(false);
+    expect(a.serialize()).toHaveLength(24);
+  });
+
+  it('keeps set results clean on the wire until the next regular update', () => {
+    const a = BloomFilter.createBySize(4096, 3, 9);
+    const b = a.copy();
+    a.update(1);
+    b.update(2);
+    a.union(b);
+    expect(a.queryAndUpdate(3)).toBe(false);
+    const expected = BloomFilter.createBySize(4096, 3, 9);
+    for (const item of [1, 2, 3]) expected.queryAndUpdate(item);
+    expect(a.copy().serialize()).toEqual(expected.serialize());
+    a.update(4);
+    expected.update(4);
+    expect(a.serialize()).toEqual(expected.serialize());
+  });
+
   it('copy is independent', () => {
     const a = BloomFilter.createBySize(1024, 3, 1);
     a.update('x');
