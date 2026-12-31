@@ -174,19 +174,12 @@ export class FrequentLongsSketch {
     if (other.isEmpty()) return;
     const streamWt = checkedWeightSum(this.streamWeight, other.streamWeight, true);
     const otherOffset = other.offset;
-    const m = other.hashMap;
-    const indices = m.iterationIndices();
-    const his = new Uint32Array(indices.length);
-    const los = new Uint32Array(indices.length);
-    const vals = new Float64Array(indices.length);
-    for (let i = 0; i < indices.length; i++) {
-      his[i] = m.keyHiAt(indices[i]!);
-      los[i] = m.keyLoAt(indices[i]!);
-      vals[i] = m.valueAt(indices[i]!);
-    }
-    for (let i = 0; i < indices.length; i++) {
-      if (vals[i]! !== 0) this.updateWords(his[i]!, los[i]!, vals[i]!);
-    }
+    const source = other.hashMap;
+    // A self-merge changes the visited count without inserting or moving any keys.
+    source.forEachActiveIndex((index) => {
+      const count = source.valueAt(index);
+      if (count !== 0) this.updateWords(source.keyHiAt(index), source.keyLoAt(index), count);
+    });
     this.offset += otherOffset;
     this.streamWeight = streamWt;
   }

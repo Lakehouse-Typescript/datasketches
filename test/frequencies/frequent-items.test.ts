@@ -237,6 +237,23 @@ describe('FrequentItemsSketch merge', () => {
     expect(() => s.merge(f)).toThrow(Error);
   });
 
+  it('doubles each colliding counter and the purge offset once on self-merge', () => {
+    // At the larger scale the merged total also requires staging the destination.
+    for (const scale of [1, 2 ** 1018]) {
+      const sketch = new FrequentItemsSketch<number>({
+        lgMaxMapSize: 3,
+        weightType: 'float64',
+        hasher: { hash: () => 1, equals: (a, b) => a === b },
+      });
+      for (let i = 1; i <= 7; i++) sketch.update(i, i * scale);
+      sketch.merge(sketch);
+      expect(sketch.getTotalWeight()).toBe(56 * scale);
+      expect(sketch.getMaximumError()).toBe(8 * scale);
+      expect(sketch.getNumActiveItems()).toBe(3);
+      for (let i = 5; i <= 7; i++) expect(sketch.getEstimate(i)).toBe(2 * i * scale);
+    }
+  });
+
   it('error bounds hold for a skewed stream and after merges', () => {
     const rnd = new Xoshiro128Random(42);
     const truth = new Map<number, number>();

@@ -80,6 +80,23 @@ describe('FrequentLongsSketch', () => {
     expect(a.getStreamLength()).toBe(50);
   });
 
+  it('preserves both words of each key when merging into a smaller map and into itself', () => {
+    const source = new FrequentLongsSketch({ lgMaxMapSize: 6 });
+    for (let i = -20n; i <= 20n; i++) source.update((i << 32n) + 1n, Number(i + 21n));
+    const before = source.serialize();
+    const target = new FrequentLongsSketch({ lgMaxMapSize: 4 });
+    target.merge(source);
+    expect(source.serialize()).toEqual(before);
+    const rows = [...target];
+    const offset = target.getMaximumError();
+    expect(offset).toBeGreaterThan(0);
+    expect(rows.length).toBeGreaterThan(1);
+    target.merge(target);
+    expect(target.getTotalWeight()).toBe(2 * source.getTotalWeight());
+    expect(target.getMaximumError()).toBe(2 * offset);
+    for (const { item, lowerBound } of rows) expect(target.getLowerBound(item)).toBe(2 * lowerBound);
+  });
+
   it('purged to zero is not empty', () => {
     const sk = purgedToZero();
     expect(sk.getNumActiveItems()).toBe(0);

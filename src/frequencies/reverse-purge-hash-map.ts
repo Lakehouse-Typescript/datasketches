@@ -326,25 +326,29 @@ export class ReversePurgeHashMap<T> {
     }
   }
 
-  /**
-   * Indices of the active entries in the C++ iteration order: from the first active slot, in
-   * golden-ratio strides.
-   */
-  activeIndices(): Uint32Array {
-    const out = new Uint32Array(this.numActive);
-    if (this.numActive === 0) return out;
+  /** Visits active slots in C++ order, starting at the first occupied slot. */
+  forEachActiveIndex(visit: (index: number) => void): void {
+    if (this.numActive === 0) return;
     const states = this.states;
     let index = 0;
     while (states[index] === 0) index++;
     const mask = (1 << this.lgCurSize) - 1;
     const stride = iterationStride(this.lgCurSize);
-    out[0] = index;
+    visit(index);
     for (let count = 1; count < this.numActive; count++) {
       do {
         index = (index + stride) & mask;
       } while (states[index] === 0);
-      out[count] = index;
+      visit(index);
     }
+  }
+
+  activeIndices(): Uint32Array {
+    const out = new Uint32Array(this.numActive);
+    let count = 0;
+    this.forEachActiveIndex((index) => {
+      out[count++] = index;
+    });
     return out;
   }
 

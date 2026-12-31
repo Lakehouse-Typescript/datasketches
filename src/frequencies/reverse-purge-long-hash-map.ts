@@ -197,16 +197,27 @@ export class ReversePurgeLongHashMap {
     return out;
   }
 
-  /** Active indices in the order of Java's iterator: from index 0 in golden-ratio strides. */
-  iterationIndices(): Uint32Array {
-    const out = new Uint32Array(this.numActive);
-    const mask = this.states.length - 1;
+  /** Visits active slots in Java order, taking golden-ratio strides from index 0. */
+  forEachActiveIndex(visit: (index: number) => void): void {
+    const states = this.states;
+    const mask = states.length - 1;
     const stride = iterationStride(this.lgLength);
     let i = 0;
     for (let count = 0; count < this.numActive;) {
-      if (this.states[i]! > 0) out[count++] = i;
+      if (states[i]! > 0) {
+        visit(i);
+        count++;
+      }
       i = (i + stride) & mask;
     }
+  }
+
+  iterationIndices(): Uint32Array {
+    const out = new Uint32Array(this.numActive);
+    let count = 0;
+    this.forEachActiveIndex((index) => {
+      out[count++] = index;
+    });
     return out;
   }
 

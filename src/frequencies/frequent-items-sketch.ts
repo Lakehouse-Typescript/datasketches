@@ -232,14 +232,7 @@ export class FrequentItemsSketch<T> {
       this.weightType === 'uint64',
     );
     const otherOffset = other.offset;
-    const m = other.map;
-    const indices = m.activeIndices();
-    const items: T[] = new Array<T>(indices.length);
-    const weights = new Float64Array(indices.length);
-    for (let i = 0; i < indices.length; i++) {
-      items[i] = m.keyAt(indices[i]!);
-      weights[i] = m.valueAt(indices[i]!);
-    }
+    const source = other.map;
     // Near the finite limit, adding counters in a different order can overflow even when the
     // combined totals are finite. Keep the original table until the merge succeeds.
     const map = this.map;
@@ -248,13 +241,14 @@ export class FrequentItemsSketch<T> {
     const stage = this.weightType === 'float64' && mergedTotalWeight > Number.MAX_VALUE / 2;
     if (stage) this.map = map.copy();
     try {
-      for (let i = 0; i < items.length; i++) {
-        const weight = weights[i]!;
+      // Even a self-merge only updates existing counters, so no unread entry can move.
+      source.forEachActiveIndex((index) => {
+        const weight = source.valueAt(index);
         if (weight !== 0) {
           const total = checkedWeightSum(this.totalWeight, weight, this.weightType === 'uint64');
-          this.addWeight(items[i]!, weight, total);
+          this.addWeight(source.keyAt(index), weight, total);
         }
-      }
+      });
       this.offset = checkedWeightSum(this.offset, otherOffset, this.weightType === 'uint64');
       this.totalWeight = mergedTotalWeight;
     } catch (error) {
