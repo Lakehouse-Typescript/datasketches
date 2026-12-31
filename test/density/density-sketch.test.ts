@@ -126,6 +126,34 @@ describe('DensitySketch (C++ density_sketch_test)', () => {
     }
   });
 
+  it('rejects unsafe stream lengths before compaction or merging', () => {
+    const one = new DensitySketch({ k: 2, dim: 1 });
+    one.update([0]);
+    const bytes = one.serialize();
+    new DataView(bytes.buffer).setBigUint64(16, BigInt(Number.MAX_SAFE_INTEGER - 1), true);
+    const sk = DensitySketch.deserialize(bytes, { random: new Xoshiro128Random(1) });
+    sk.update([1]);
+    expect(sk.getN()).toBe(Number.MAX_SAFE_INTEGER);
+    const before = sk.serialize();
+    expect(() => sk.update([2])).toThrow(RangeError);
+    expect(() => sk.merge(one)).toThrow(RangeError);
+    expect(() => sk.merge(sk)).toThrow(RangeError);
+    expect(sk.serialize()).toEqual(before);
+    expect(DensitySketch.deserialize(before).getN()).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('rejects inconsistent counts in a non-empty image', () => {
+    const sk = new DensitySketch({ k: 2, dim: 1 });
+    sk.update([0]);
+    sk.update([1]);
+    const bytes = sk.serialize();
+    const view = new DataView(bytes.buffer);
+    view.setBigUint64(16, 1n, true);
+    expect(() => DensitySketch.deserialize(bytes)).toThrow(SketchFormatError);
+    view.setUint32(12, 0, true);
+    expect(() => DensitySketch.deserialize(bytes)).toThrow(SketchFormatError);
+  });
+
   it('iterator', () => {
     const sk = new DensityFloatSketch({ k: 10, dim: 3, random: new Xoshiro128Random(1) });
     const n = 1000;

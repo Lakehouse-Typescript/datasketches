@@ -103,6 +103,49 @@ describe('classic Quantiles sketch', () => {
     expect(g.isEmpty()).toBe(true);
   });
 
+  describe('stream length limit', () => {
+    function nearLimit(): QuantilesDoublesSketch {
+      const sketch = new QuantilesDoublesSketch({ k: 2, random: new Xoshiro128Random(1) });
+      // Repeating n = 2 * (n + 1) builds a stream of length 2^53 - 2.
+      for (let i = 0; i < 52; i++) {
+        sketch.update(1);
+        sketch.merge(sketch);
+      }
+      expect(sketch.getN()).toBe(Number.MAX_SAFE_INTEGER - 1);
+      return sketch;
+    }
+
+    it('accepts the last update and rejects overflow without changing the sketch', () => {
+      const sketch = nearLimit();
+      sketch.update(2);
+      const bytes = sketch.serialize();
+      expect(QuantilesDoublesSketch.deserialize(bytes).getN()).toBe(Number.MAX_SAFE_INTEGER);
+      const view = sketch.getSortedView();
+      sketch.update(NaN);
+      expect(() => sketch.update(-1)).toThrow(RangeError);
+      expect(sketch.getSortedView()).toBe(view);
+      expect(sketch.serialize()).toEqual(bytes);
+    });
+
+    it('checks the whole merge before inserting any items or discarding the sorted view', () => {
+      const sketch = nearLimit();
+      const source = new QuantilesDoublesSketch();
+      source.update(-1);
+      source.update(2);
+      const bytes = sketch.serialize();
+      const view = sketch.getSortedView();
+      expect(() => sketch.merge(source)).toThrow(RangeError);
+      expect(() => sketch.merge(sketch)).toThrow(RangeError);
+      expect(sketch.getSortedView()).toBe(view);
+      expect(sketch.serialize()).toEqual(bytes);
+      const last = new QuantilesDoublesSketch();
+      last.update(3);
+      sketch.merge(last);
+      expect(sketch.getN()).toBe(Number.MAX_SAFE_INTEGER);
+      expect(sketch.getMaxItem()).toBe(3);
+    });
+  });
+
   it('sampling mode', () => {
     const k = 8;
     const n = 16 * (2 * k) + 1;

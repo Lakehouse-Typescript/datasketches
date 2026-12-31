@@ -254,8 +254,15 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
 
   /* ------------------------------------ update ------------------------------------------- */
 
+  private checkNIncrease(increase: number): void {
+    if (increase > Number.MAX_SAFE_INTEGER - this.n) {
+      throw new RangeError('n would exceed 2^53 - 1');
+    }
+  }
+
   /** Adds a valid item: updates min/max and inserts it into the base buffer. @internal */
   protected insertItem(item: T): void {
+    this.checkNIncrease(1);
     if (this.n === 0) {
       this.minItem = item;
       this.maxItem = item;
@@ -365,13 +372,15 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    * Sketches with different k can be merged: if the other sketch is in estimation mode and has
    * a smaller k, this sketch is downsampled to the smaller k (its error grows accordingly).
    * @param other - sketch to merge into this one (left unchanged)
+   * @throws RangeError if the combined stream length would exceed 2^53 - 1
    */
   merge(other: this): void {
     if (!(other instanceof QuantilesSketchBase) || other.constructor !== this.constructor) {
       throw new TypeError('can only merge a quantiles sketch of the same type');
     }
-    if (other === this) other = this.copy();
     if (other.n === 0) return;
+    this.checkNIncrease(other.n);
+    if (other === this) other = this.copy();
     this.sortedView = null;
     if (!other.isEstimationMode()) {
       // other is exact: stream its items in, regardless of k

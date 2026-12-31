@@ -107,6 +107,7 @@ export class QuantilesSketch<T> extends QuantilesSketchBase<T, T[]> {
 
   /**
    * Updates the sketch with an item. NaN numbers are ignored, like the C++ floating point sketches.
+   * @throws RangeError if the stream length would exceed 2^53 - 1
    */
   update(item: T): void {
     if (typeof item === 'number' && Number.isNaN(item)) return;
@@ -211,7 +212,10 @@ export class QuantilesDoublesSketch extends QuantilesSketchBase<number, Float64A
     return true;
   }
 
-  /** Updates the sketch with a value (NaN is ignored). */
+  /**
+   * Updates the sketch with a value (NaN is ignored).
+   * @throws RangeError if the stream length would exceed 2^53 - 1
+   */
   update(value: number): void {
     checkNumber(value);
     if (value !== value) return;
@@ -307,7 +311,10 @@ export class QuantilesFloatsSketch extends QuantilesSketchBase<number, Float32Ar
     return Math.fround;
   }
 
-  /** Updates the sketch with a value rounded to single precision (NaN is ignored). */
+  /**
+   * Updates the sketch with a value rounded to single precision (NaN is ignored).
+   * @throws RangeError if the stream length would exceed 2^53 - 1
+   */
   update(value: number): void {
     checkNumber(value);
     const v = Math.fround(value);
@@ -402,7 +409,8 @@ export class QuantilesIntsSketch extends QuantilesSketchBase<number, Int32Array>
 
   /**
    * Updates the sketch with an integer.
-   * @throws RangeError if the value is not an integer in the int32 range
+   * @throws RangeError if the value is not an integer in the int32 range or the stream length would
+   *   exceed 2^53 - 1
    */
   update(value: number): void {
     checkNumber(value);

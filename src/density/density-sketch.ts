@@ -119,12 +119,13 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
 
   /**
    * Presents a point to the sketch (it is copied).
-   * @throws RangeError if the point's length differs from the sketch's dimension
+   * @throws RangeError if the dimension differs or the stream length would exceed 2^53 - 1
    */
   update(point: ArrayLike<number>): void {
     if (point === null || typeof point !== 'object' || point.length !== this.dim) {
       throw new RangeError('dimension mismatch');
     }
+    this.checkNIncrease(1);
     while (this.numRetained >= this.k * this.levels.length) this.compact();
     const p = this.newPoint(this.dim);
     for (let i = 0; i < this.dim; ++i) p[i] = point[i]!;
@@ -137,12 +138,14 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
    * Merges another sketch of the same precision and dimension into this one. The other sketch
    * is not modified.
    * @throws Error if the dimensions differ
+   * @throws RangeError if the combined stream length would exceed 2^53 - 1
    */
   merge(other: this): void {
     if (other.bytesPerValue !== this.bytesPerValue)
       throw new Error('cannot merge sketches of different precision');
     if (other.isEmpty()) return;
     if (other.dim !== this.dim) throw new Error('dimension mismatch');
+    this.checkNIncrease(other.n);
     const otherLevels = other.levels.map((lvl) => lvl.slice());
     while (this.levels.length < otherLevels.length) this.levels.push([]);
     for (let height = 0; height < otherLevels.length; ++height) {
@@ -178,6 +181,12 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       }
     }
     return density;
+  }
+
+  private checkNIncrease(increase: number): void {
+    if (increase > Number.MAX_SAFE_INTEGER - this.n) {
+      throw new RangeError('n would exceed 2^53 - 1');
+    }
   }
 
   private compact(): void {
@@ -281,6 +290,9 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     rd.need(12, 'density preamble');
     const numRetained = rd.u32();
     const n = rd.u64n('n');
+    if (numRetained === 0 || n < numRetained) {
+      throw new SketchFormatError('a non-empty density sketch must retain between 1 and n points');
+    }
     const ptSize = this.dim * this.bytesPerValue;
     if (numRetained * ptSize > rd.remaining) {
       throw new SketchFormatError(
@@ -309,7 +321,6 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       levels.push(lvl);
       numToRead -= levelSize;
     }
-    if (levels.length === 0) levels.push([]);
     this.levels = levels;
     this.numRetained = numRetained;
     this.n = n;

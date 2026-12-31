@@ -137,9 +137,10 @@ hashes the canonical double.
 
 ## Numeric limits
 
-Stream lengths and weights are JavaScript numbers, exact up to 2^53 (about 9 × 10^15). Serialized
-sketches whose counts exceed that are rejected with a `SketchFormatError` instead of being read
-with lost precision.
+The maximum safe integer stream length is 2^53 - 1 (about 9 × 10^15). Density and classic
+Quantiles sketches reject updates and merges that would exceed this limit with a `RangeError`
+before changing the sketch. Reading a serialized stream length above the limit raises
+`SketchFormatError`.
 
 Weighted updates and merges check that integer totals remain safe integers and floating-point totals
 remain finite. An overflowing operation throws `RangeError` before changing the sketch. EBPPS also
