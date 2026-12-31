@@ -51,6 +51,14 @@ function buildCases(): Case[] {
   for (let i = 0; i < 90; ++i) b.update([i / 30, 1.5, 2]);
   a.merge(b);
   cases.push({ file: 'density_merged.sk', sketch: a, queries: q3 });
+  const isolated = new DensitySketch({ k: 4, dim: 1, random: new Xoshiro128Random(2) });
+  const other = new DensitySketch({ k: 4, dim: 1 });
+  isolated.update([0]);
+  isolated.update([50]);
+  other.update([100]);
+  other.update([150]);
+  isolated.merge(other);
+  cases.push({ file: 'density_isolated.sk', sketch: isolated, queries: [[0], [50], [100], [150]] });
   return cases;
 }
 

@@ -49,6 +49,9 @@ Randomized sketches (KLL, Quantiles, REQ, VarOpt, EBPPS, Density) make independe
 decisions, so serialized bytes can vary between runs. Both implementations read a given
 serialized state identically, and accuracy follows the published error bounds.
 
+Density compaction balances the two groups when kernel scores tie. C++ discards ties, which can
+discard every point if all pairwise similarities are zero. The serialized format is unchanged.
+
 ## Reference versions
 
 Verified against datasketches-cpp `8d09f34` (master, 5.4 development line), datasketches-java

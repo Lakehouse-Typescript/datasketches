@@ -112,9 +112,9 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     return this.numRetained;
   }
 
-  /** Returns true if the sketch has compacted points (more than one level). */
+  /** Returns true if compaction has discarded points, even if only level zero remains. */
   isEstimationMode(): boolean {
-    return this.levels.length > 1;
+    return this.n > this.numRetained;
   }
 
   /**
@@ -203,6 +203,7 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       level[j] = tmp;
     }
     const round = this.round;
+    let balance = bits[0] === 1 ? 1 : -1; // promoted minus discarded
     for (let i = 1; i < size; ++i) {
       let delta = 0;
       const pi = level[i]!;
@@ -210,7 +211,11 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
         const kv = round(this.kernel.evaluate(pi, level[j]!));
         delta = round(delta + (bits[j] === 1 ? kv : -kv));
       }
-      bits[i] = delta < 0 ? 1 : 0;
+      // Isolated points can all have zero similarity. Always discarding ties could
+      // empty the entire sketch. Favor the smaller group, then reuse the random sign.
+      const score = delta === 0 ? balance : delta;
+      bits[i] = score === 0 ? bits[0]! : Number(score < 0);
+      balance += bits[i] === 1 ? 1 : -1;
     }
     const next = this.levels[height + 1]!;
     for (let i = 0; i < size; ++i) {

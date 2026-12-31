@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import { SketchFormatError } from '../../src/common/byte-io';
 import { Xoshiro128Random } from '../../src/common/random';
-import { DensityFloatSketch, DensitySketch, GaussianKernel, type DensityKernel } from '../../src/density';
+import {
+  DensityFloatSketch,
+  DensitySketch,
+  GaussianKernel,
+  type DensityKernel,
+  type DensityPointArray,
+  type DensitySketchBase,
+} from '../../src/density';
 
 /** spherical kernel for testing, returns 1 for vectors within radius and 0 otherwise */
 class SphericalKernel implements DensityKernel {
@@ -70,6 +77,53 @@ describe('DensitySketch (C++ density_sketch_test)', () => {
     const dbl = new DensitySketch({ k: 10, dim: 4 });
     dbl.update([1, 2, 3, 4]);
     expect(() => sk1.merge(dbl as never)).toThrow(Error);
+  });
+
+  for (const Sketch of [DensitySketch, DensityFloatSketch]) {
+    it(`${Sketch.name} keeps half of a merged level when every pair has zero similarity`, () => {
+      // These seeds choose opposite first signs. The Gaussian underflows even in double precision.
+      for (const seed of [0, 2]) {
+        const a: DensitySketchBase<DensityPointArray> = new Sketch({
+          k: 4,
+          dim: 1,
+          random: new Xoshiro128Random(seed),
+        });
+        const b = new Sketch({ k: 4, dim: 1 });
+        a.update([0]);
+        a.update([50]);
+        b.update([100]);
+        b.update([150]);
+        a.merge(b);
+        expect(a.isEmpty()).toBe(false);
+        expect(a.getNumRetained()).toBe(2);
+        const copy = Sketch.deserialize(a.serialize());
+        expect(copy.getN()).toBe(4);
+        expect(copy.getNumRetained()).toBe(2);
+        for (const { point, weight } of copy) {
+          expect(weight).toBe(2);
+          expect(copy.getEstimate(point)).toBe(0.5);
+        }
+      }
+    });
+  }
+
+  it('uses the first random sign to break an even split for isolated points', () => {
+    for (const [seed, retained] of [
+      [0, 3],
+      [2, 2],
+    ] as const) {
+      const sk = new DensitySketch({
+        k: 5,
+        dim: 1,
+        kernel: new SphericalKernel(),
+        random: new Xoshiro128Random(seed),
+      });
+      for (let i = 0; i < 6; i++) sk.update([2 * i]);
+      // The sixth update compacts the first five and stays at level zero.
+      expect(sk.getNumRetained()).toBe(retained + 1);
+      expect(sk.getN()).toBe(6);
+      expect(sk.getEstimate([10])).toBe(1 / 6);
+    }
   });
 
   it('iterator', () => {
@@ -168,14 +222,24 @@ describe('DensitySketch (C++ density_sketch_test)', () => {
     expect(sk2.getNumRetained()).toBe(sk.getNumRetained());
     expect(Array.from(sk2)).toEqual(Array.from(sk));
     expect(bytes.length).toBe(sk.getSerializedSizeBytes());
-    // like C++, deserialization stops after the last point, so trailing empty levels (left by
-    // compactions that dropped every point) are not restored
-    const levels = countLevels(bytes);
-    expect(bytes.length).toBeGreaterThanOrEqual(24 + sk.getNumRetained() * 12 + 4 * levels);
-    const again = sk2.serialize();
-    expect(again.length).toBe(24 + sk.getNumRetained() * 12 + 4 * levels);
-    expect(again).toEqual(bytes.subarray(0, again.length));
-    expect(DensityFloatSketch.deserialize(again).serialize()).toEqual(again);
+    expect(sk2.serialize()).toEqual(bytes);
+  });
+
+  it('recognizes compaction when only level zero survives', () => {
+    // C++ density_sketch_test.cpp, zero kernel with k=2, inputs 1, 2, 3 and first bit 0.
+    const bytes = new Uint8Array([
+      6, 1, 23, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      8, 64,
+    ]);
+    const sk = DensitySketch.deserialize(bytes);
+    expect(sk.getN()).toBe(3);
+    expect(sk.getNumRetained()).toBe(1);
+    expect(sk.isEstimationMode()).toBe(true);
+    expect(sk.serialize()).toEqual(bytes);
+    // Older writers could leave a trailing empty level. Like C++, stop after the last point.
+    const padded = new Uint8Array(bytes.length + 4);
+    padded.set(bytes);
+    expect(DensitySketch.deserialize(padded).serialize()).toEqual(bytes);
   });
 
   it('merge, serialize and deserialize (C++ custom allocator test)', () => {
@@ -297,21 +361,6 @@ describe('DensitySketch (C++ density_sketch_test)', () => {
     expect(sk.toString()).not.toContain('levels:');
   });
 });
-
-/** Counts levels of a serialized non-empty float sketch with dim 3. */
-function countLevels(bytes: Uint8Array): number {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let pos = 24;
-  let levels = 0;
-  let remaining = view.getUint32(12, true);
-  while (remaining > 0) {
-    const size = view.getUint32(pos, true);
-    pos += 4 + size * 12;
-    remaining -= size;
-    levels++;
-  }
-  return levels;
-}
 
 describe('DensitySketch accuracy (seeded)', () => {
   it('estimates track the exact kernel density', () => {
