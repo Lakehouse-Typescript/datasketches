@@ -469,6 +469,21 @@ describe('ReservoirItemsSketch', () => {
 });
 
 describe('ReservoirLongsUnion', () => {
+  it.each([2, 3])('rejects a merge of %i items before changing the sample or count', (n) => {
+    const max = RESERVOIR_MAX_ITEMS_SEEN;
+    const random = new Xoshiro128Random(17);
+    const u = new ReservoirLongsUnion({ maxK: 2, random });
+    u.update(ReservoirLongsSketch.fromSamples([1, 2], max - 1, 2));
+    const before = u.serialize();
+    // Two items take the standard merge path, three take the weighted path.
+    expect(() => u.update(ReservoirLongsSketch.fromSamples([3, 4], n, 2))).toThrow(/exceeded capacity/);
+    expect(u.serialize()).toEqual(before);
+    expect(random.nextDouble()).toBe(new Xoshiro128Random(17).nextDouble());
+
+    u.update(basicLongs(1, 2));
+    expect(ReservoirLongsUnion.deserialize(u.serialize()).getResult()!.getN()).toBe(max);
+  });
+
   it('empty union', () => {
     const u = new ReservoirLongsUnion({ maxK: 1024 });
     expect(u.serialize().length).toBe(8);
@@ -636,6 +651,20 @@ describe('ReservoirLongsUnion', () => {
 });
 
 describe('ReservoirItemsUnion', () => {
+  it('rejects overflow before downsampling or replacing the existing reservoir', () => {
+    const random = new Xoshiro128Random(19);
+    const u = new ReservoirItemsUnion<string>({ maxK: 2, random });
+    u.updateItem('first');
+    const before = u.serialize(strings);
+    expect(() => u.updateFromSamples(RESERVOIR_MAX_ITEMS_SEEN, 3, ['a', 'b', 'c'])).toThrow(
+      /exceeded capacity/,
+    );
+    expect(u.serialize(strings)).toEqual(before);
+    expect(random.nextDouble()).toBe(new Xoshiro128Random(19).nextDouble());
+    u.updateItem('second');
+    expect(u.getResult()!.getSamples()).toEqual(['first', 'second']);
+  });
+
   it('empty union, null update and list input', () => {
     const u = new ReservoirItemsUnion<number>({ maxK: 1024 });
     expect(u.serialize(longs).length).toBe(8);

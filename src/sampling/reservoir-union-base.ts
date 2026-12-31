@@ -5,7 +5,7 @@
 
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { RandomSource } from '../common/random';
-import { RESERVOIR_MAX_K } from './reservoir-items-sketch';
+import { RESERVOIR_MAX_ITEMS_SEEN, RESERVOIR_MAX_K } from './reservoir-items-sketch';
 import { decodeReservoirSize } from './reservoir-size';
 import { nextInt } from './sampling-util';
 
@@ -132,6 +132,10 @@ export class ReservoirUnionCore<V, S extends ReservoirLike<V, S>> {
 
   /** Merges a sketch; `isModifiable` means the union may adopt it without copying. */
   updateSketch(sketchIn: S, isModifiable: boolean): void {
+    // Check before downsampling consumes randomness or a merge replaces the current sample.
+    if (this.gadget !== null && this.gadget.getN() + sketchIn.getN() > RESERVOIR_MAX_ITEMS_SEEN) {
+      throw new Error(`Sketch has exceeded capacity for total items seen: ${RESERVOIR_MAX_ITEMS_SEEN}`);
+    }
     let s = sketchIn;
     if (s.getK() > this.maxK) {
       s = s.downsampledCopy(this.maxK, this.random);

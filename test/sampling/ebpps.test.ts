@@ -176,6 +176,20 @@ describe('EbppsSketch behaviour', () => {
     expect(sk.isEmpty()).toBe(true);
   });
 
+  it('keeps at most k items when downsampling into an empty sketch rounds C above k', () => {
+    const source = new EbppsSketch<number>({ k: 5 });
+    for (let i = 0; i < 5; ++i) source.update(i, 3);
+    // (3 / 15) / (1 / 3) * 5 rounds to 3.0000000000000004. A zero draw
+    // would include the extra partial item if it survived downsampling.
+    const target = new EbppsSketch<number>({ k: 3, random: { nextDouble: () => 0 } });
+    target.merge(source);
+    expect(target.getC()).toBe(3);
+    expect(target.getNumRetainedItems()).toBe(3);
+    expect(target.getResult()).toHaveLength(3);
+    expect(source.getNumRetainedItems()).toBe(5);
+    roundTrip(target, ints);
+  });
+
   it('merge large into small', () => {
     const k = 100;
     const random = new Xoshiro128Random(4);

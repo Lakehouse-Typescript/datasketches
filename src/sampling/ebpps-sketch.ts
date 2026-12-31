@@ -176,6 +176,7 @@ export class EbppsSketch<T> {
     if (other.n === 0) {
       const newRho = Math.min(1.0 / this.wtMax, this.k / this.cumulativeWt);
       this.sample.downsample(newRho / this.rho);
+      this.sample.limit(this.k);
       this.rho = newRho;
       return;
     }
