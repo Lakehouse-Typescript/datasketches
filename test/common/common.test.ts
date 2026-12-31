@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KllDoublesSketch, KllFloatsSketch, KllIntsSketch } from '../../src/kll/index';
-import { QuantilesDoublesSketch } from '../../src/quantiles/index';
+import { QuantilesDoublesSketch, QuantilesFloatsSketch } from '../../src/quantiles/index';
 import { ReqFloatsSketch, ReqIntsSketch } from '../../src/req/index';
 import { ByteReader, ByteWriter, SketchFormatError } from '../../src/common/byte-io';
 import {
@@ -367,12 +367,44 @@ describe('QuantilesSortedView', () => {
     }
   });
 
-  it('rejects float32 splits that become equal on conversion before sorting', () => {
-    const sketch = new ReqFloatsSketch();
-    for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
-    const before = sketch.serialize();
-    expect(() => sketch.getCDF([1, 1 + Number.EPSILON])).toThrow(RangeError);
-    expect(sketch.serialize()).toEqual(before);
+  for (const Sketch of [KllFloatsSketch, ReqFloatsSketch, QuantilesFloatsSketch]) {
+    describe(Sketch.name, () => {
+      it('rounds ranks and both sparse and dense histogram splits to the stored precision', () => {
+        const sketch = new Sketch();
+        // 0.1 rounds up and 0.7 rounds down, so both inclusion rules matter.
+        for (const n of [0.7, 0.1, 0.7, 0.1]) sketch.update(n);
+        const sorted = sketch.getSortedView();
+        for (const query of [sorted, sketch]) {
+          expect(query.getRank(0.1)).toBe(0.5);
+          expect(query.getRank(0.7, false)).toBe(0.5);
+          expect(query.getCDF([0.1])).toEqual([0.5, 1]);
+          expect(query.getPMF([0.7], false)).toEqual([0.5, 0.5]);
+          expect(query.getCDF([0.1, 0.7])).toEqual([0.5, 1, 1]);
+          expect(query.getPMF([0.1, 0.7], false)).toEqual([0, 0.5, 0.5]);
+        }
+      });
+
+      it('rejects splits that coincide after rounding, before sorting and on the view', () => {
+        const sketch = new Sketch();
+        for (const n of [4, 8, 2, 1, 13]) sketch.update(n);
+        const before = [...sketch];
+        const splits = [1, 1 + Number.EPSILON];
+        expect(() => sketch.getCDF(splits)).toThrow(RangeError);
+        expect([...sketch]).toEqual(before);
+        const sorted = sketch.getSortedView();
+        expect(() => sorted.getCDF(splits)).toThrow(RangeError);
+        expect(() => sorted.getPMF(splits)).toThrow(RangeError);
+      });
+    });
+  }
+
+  it('keeps distinct double-precision splits in sorted views', () => {
+    for (const sketch of [new KllDoublesSketch(), new QuantilesDoublesSketch()]) {
+      sketch.update(1 + Number.EPSILON);
+      const sorted = sketch.getSortedView();
+      expect(sorted.getRank(1)).toBe(0);
+      expect(sorted.getCDF([1, 1 + Number.EPSILON])).toEqual([0, 1, 1]);
+    }
   });
 
   it('matches scalar ranks across dense split points, duplicates and unequal weights', () => {

@@ -45,12 +45,23 @@ export function checkRanks(ranks: ArrayLike<number>): void {
   for (let i = 0; i < length; i++) checkRank(ranks[i]!);
 }
 
-export function checkSplitPoints<T>(
+/**
+ * Convert before checking order. Distinct inputs may round to the same float32 value.
+ * Sketches call this before building a view, since sorting can change serialized order.
+ * @internal
+ */
+export function normalizeSplitPoints<T>(
   splitPoints: readonly T[],
   comparator: Comparator<T>,
   floatingPoint: boolean,
-): void {
+  normalizeQuery: ((item: T) => T) | null,
+): readonly T[] {
   const n = splitPoints.length;
+  if (normalizeQuery !== null) {
+    const points = new Array<T>(n);
+    for (let i = 0; i < n; i++) points[i] = normalizeQuery(splitPoints[i]!);
+    splitPoints = points;
+  }
   for (let i = 0; i < n; i++) {
     if (floatingPoint && Number.isNaN(splitPoints[i] as unknown as number)) {
       throw new RangeError('Values must not be NaN');
@@ -63,6 +74,13 @@ export function checkSplitPoints<T>(
       );
     }
   }
+  return splitPoints;
+}
+
+/** @internal Converts a freshly computed CDF to bucket probabilities in place. */
+export function cdfToPmf(buckets: number[]): number[] {
+  for (let i = buckets.length - 1; i > 0; i--) buckets[i]! -= buckets[i - 1]!;
+  return buckets;
 }
 
 /** One entry of a {@link QuantilesSortedView}. */
@@ -82,6 +100,7 @@ const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
  * in ascending order with their cumulative weights. Obtain one with `sketch.getSortedView()`;
  * building it costs O(n log n) once, after which rank and quantile queries are binary searches.
  * Repeated queries against an unchanged sketch are faster through a view.
+ * Rank queries and histogram boundaries use the sketch's item precision.
  */
 export class QuantilesSortedView<T> {
   private readonly items: T[] = [];
@@ -90,14 +109,21 @@ export class QuantilesSortedView<T> {
   private minAdded = false;
   private readonly comparator: Comparator<T>;
   private readonly floatingPoint: boolean;
+  private readonly normalizeQuery: ((item: T) => T) | null;
 
   /**
    * @param comparator item ordering
    * @param floatingPoint whether items are floating point numbers (enables NaN checks)
+   * @param normalizeQuery converts query items and split points to the stored precision
    */
-  constructor(comparator: Comparator<T>, floatingPoint = false) {
+  constructor(
+    comparator: Comparator<T>,
+    floatingPoint = false,
+    normalizeQuery: ((item: T) => T) | null = null,
+  ) {
     this.comparator = comparator;
     this.floatingPoint = floatingPoint;
+    this.normalizeQuery = normalizeQuery;
   }
 
   /**
@@ -226,6 +252,14 @@ export class QuantilesSortedView<T> {
   /** Normalized rank of the given item. */
   getRank(item: T, inclusive = true): number {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
+    return this.getRankForNormalizedItem(
+      this.normalizeQuery === null ? item : this.normalizeQuery(item),
+      inclusive,
+    );
+  }
+
+  /** @internal Looks up a query item already converted to the stored precision. */
+  getRankForNormalizedItem(item: T, inclusive: boolean): number {
     const idx = inclusive ? this.upperBoundItem(item) : this.lowerBoundItem(item);
     if (idx === 0) return 0;
     return this.weights[idx - 1]! / this.totalWeight;
@@ -284,7 +318,17 @@ export class QuantilesSortedView<T> {
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
-    checkSplitPoints(splitPoints, this.comparator, this.floatingPoint);
+    const points = normalizeSplitPoints(
+      splitPoints,
+      this.comparator,
+      this.floatingPoint,
+      this.normalizeQuery,
+    );
+    return this.getCDFForNormalizedSplits(points, inclusive);
+  }
+
+  /** @internal Computes ranks for normalized, validated split points. */
+  getCDFForNormalizedSplits(splitPoints: readonly T[], inclusive: boolean): number[] {
     const ranks = new Array<number>(splitPoints.length + 1);
     // Both sequences are sorted. Walk the items once for dense histograms.
     const n = this.items.length;
@@ -301,7 +345,7 @@ export class QuantilesSortedView<T> {
       }
     } else {
       for (let i = 0; i < splitPoints.length; i++) {
-        ranks[i] = this.getRank(splitPoints[i]!, inclusive);
+        ranks[i] = this.getRankForNormalizedItem(splitPoints[i]!, inclusive);
       }
     }
     ranks[splitPoints.length] = 1;
@@ -312,9 +356,7 @@ export class QuantilesSortedView<T> {
    * Probability mass of each interval defined by the split points (length = splitPoints + 1).
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
-    const buckets = this.getCDF(splitPoints, inclusive);
-    for (let i = splitPoints.length; i > 0; i--) buckets[i]! -= buckets[i - 1]!;
-    return buckets;
+    return cdfToPmf(this.getCDF(splitPoints, inclusive));
   }
 
   /** Iterates entries in ascending order with inclusive cumulative weights. */

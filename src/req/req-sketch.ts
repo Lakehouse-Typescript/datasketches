@@ -8,10 +8,11 @@
 import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import {
+  cdfToPmf,
   checkRank,
   checkRanks,
-  checkSplitPoints,
   mapRanks,
+  normalizeSplitPoints,
   QuantilesSortedView,
 } from '../common/quantiles-sorted-view';
 import { defaultRandom, type RandomSource } from '../common/random';
@@ -291,7 +292,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
     }
     return mapRanks(items, (item) => {
       const value = this.ops.normalizeQuery(item);
-      return this.setupSortedView().getRank(value, inclusive);
+      return this.setupSortedView().getRankForNormalizedItem(value, inclusive);
     });
   }
 
@@ -304,9 +305,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    * @throws RangeError if the split points are not unique and increasing (or contain NaN)
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
-    if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    const points = this.normalizeSplitPoints(splitPoints);
-    return this.setupSortedView().getPMF(points, inclusive);
+    return cdfToPmf(this.getCDF(splitPoints, inclusive));
   }
 
   /**
@@ -317,8 +316,13 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    const points = this.normalizeSplitPoints(splitPoints);
-    return this.setupSortedView().getCDF(points, inclusive);
+    const points = normalizeSplitPoints(
+      splitPoints,
+      this.comparator,
+      this.ops.floatingPoint,
+      this.ops.normalizeQuery,
+    );
+    return this.setupSortedView().getCDFForNormalizedSplits(points, inclusive);
   }
 
   /**
@@ -393,7 +397,7 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
   getSortedView(): QuantilesSortedView<T> {
     const c0 = this.compactors[0]!;
     if (!c0.sorted) c0.sort(); // allow this side effect
-    const view = new QuantilesSortedView<T>(this.comparator, this.ops.floatingPoint);
+    const view = new QuantilesSortedView<T>(this.comparator, this.ops.floatingPoint, this.ops.normalizeQuery);
     for (const c of this.compactors) {
       if (c.numItems > 0) view.add(c.items!, c.begin(), c.end(), 2 ** c.lgWeight);
     }
@@ -652,13 +656,6 @@ export abstract class ReqSketchBase<T> implements Iterable<ReqSketchEntry<T>> {
 
   // ---------------------------------------------------------------------------------------------
   // internals
-
-  private normalizeSplitPoints(splitPoints: readonly T[]): T[] {
-    const r = new Array<T>(splitPoints.length);
-    for (let i = 0; i < splitPoints.length; i++) r[i] = this.ops.normalizeQuery(splitPoints[i]!);
-    if (this.sortedView === null) checkSplitPoints(r, this.comparator, this.ops.floatingPoint);
-    return r;
-  }
 
   private setupSortedView(): QuantilesSortedView<T> {
     if (this.sortedView === null) this.sortedView = this.getSortedView();

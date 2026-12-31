@@ -10,9 +10,10 @@ import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import type { Comparator } from '../common/comparator';
 import { popcount32 } from '../common/bits';
 import {
+  cdfToPmf,
   checkRank,
   checkRanks,
-  checkSplitPoints,
+  normalizeSplitPoints,
   QuantilesSortedView,
 } from '../common/quantiles-sorted-view';
 import { defaultRandom, randomBit, randomInt, type RandomSource } from '../common/random';
@@ -517,7 +518,11 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
       this.sortStore(this.baseBuffer, 0, this.baseBufferCount);
       this.isBaseBufferSorted = true;
     }
-    const view = new QuantilesSortedView<T>(this.comparator, this.isFloatingPoint());
+    const view = new QuantilesSortedView<T>(
+      this.comparator,
+      this.isFloatingPoint(),
+      this.queryItemConverter(),
+    );
     view.add(this.baseBuffer, 0, this.baseBufferCount, 1);
     let weight = 1;
     for (let lvl = 0; lvl < this.levels.length; lvl++) {
@@ -537,8 +542,7 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getRank(item: T, inclusive = true): number {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    const convert = this.queryItemConverter();
-    return this.getSortedView().getRank(convert === null ? item : convert(item), inclusive);
+    return this.getSortedView().getRank(item, inclusive);
   }
 
   /**
@@ -577,8 +581,13 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    */
   getCDF(splitPoints: readonly T[], inclusive = true): number[] {
     if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    const points = this.normalizeSplitPoints(splitPoints);
-    return this.getSortedView().getCDF(points, inclusive);
+    const points = normalizeSplitPoints(
+      splitPoints,
+      this.comparator,
+      this.isFloatingPoint(),
+      this.queryItemConverter(),
+    );
+    return this.getSortedView().getCDFForNormalizedSplits(points, inclusive);
   }
 
   /**
@@ -590,16 +599,7 @@ export abstract class QuantilesSketchBase<T, S extends MutableArrayLike<T> = Mut
    * @throws RangeError if the split points are not unique and increasing (or contain NaN)
    */
   getPMF(splitPoints: readonly T[], inclusive = true): number[] {
-    if (this.n === 0) throw new Error(EMPTY_MESSAGE);
-    const points = this.normalizeSplitPoints(splitPoints);
-    return this.getSortedView().getPMF(points, inclusive);
-  }
-
-  private normalizeSplitPoints(splitPoints: readonly T[]): readonly T[] {
-    const convert = this.queryItemConverter();
-    const points = convert === null ? splitPoints : Array.from(splitPoints, convert);
-    if (this.sortedView === null) checkSplitPoints(points, this.comparator, this.isFloatingPoint());
-    return points;
+    return cdfToPmf(this.getCDF(splitPoints, inclusive));
   }
 
   /**
