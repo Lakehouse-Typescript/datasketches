@@ -498,7 +498,9 @@ export class BloomFilter {
 
   private applyQuery(h0Hi: number, h0Lo: number, h1Hi: number, h1Lo: number): boolean {
     const bits = this.bits;
-    if (bits === null || this.isEmpty()) return false;
+    // An allocated but empty bitmap fails the first probe. Calling isEmpty()
+    // here would count every word of a filter loaded with the dirty marker.
+    if (bits === null) return false;
     const k = this.numHashes;
     let accHi = h0Hi >>> 0;
     let accLo = h0Lo >>> 0;
@@ -516,7 +518,6 @@ export class BloomFilter {
 
   private applyQueryAndUpdate(h0Hi: number, h0Lo: number, h1Hi: number, h1Lo: number): boolean {
     if (this.bits === null) this.allocate();
-    if (this.countPending) this.resolveCount();
     const bits = this.bits!;
     const k = this.numHashes;
     let accHi = h0Hi >>> 0;
@@ -538,7 +539,8 @@ export class BloomFilter {
         exists = false;
       }
     }
-    this.numBitsSet += newlySet; // stays exact unless dirty
+    // A deferred recount will include these writes when the count is needed.
+    if (!this.countPending && !this.dirty) this.numBitsSet += newlySet;
     return exists;
   }
 

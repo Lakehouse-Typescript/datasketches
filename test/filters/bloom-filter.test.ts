@@ -503,6 +503,28 @@ describe('BloomFilter allocation (D14)', () => {
     expect(inv.getBitsUsed()).toBe(128);
   });
 
+  it('probes a dirty-marked image without counting the whole bitmap', () => {
+    const bf = BloomFilter.createBySize(4096, 3, 9);
+    bf.update('apple');
+    bf.updateDouble(2);
+    const read = BloomFilter.deserialize(bf.serialize());
+    bf.getBitsUsed(); // eagerly counted reference
+
+    expect(read.query('apple')).toBe(true);
+    expect(read.queryDouble(2)).toBe(true);
+    expect(read.query('banana')).toBe(false);
+    expect(read.queryAndUpdate('banana')).toBe(false);
+    expect(read.queryAndUpdate('banana')).toBe(true);
+    expect(read.queryAndUpdateDouble(3)).toBe(false);
+    expect(read['countPending']).toBe(true);
+
+    bf.queryAndUpdate('banana');
+    bf.queryAndUpdateDouble(3);
+    expect(read.copy().serialize()).toEqual(bf.serialize());
+    expect(read.getBitsUsed()).toBe(bf.getBitsUsed());
+    expect(read['countPending']).toBe(false);
+  });
+
   it('a dirty-marked image is counted when first needed, as C++ counts it on reading', () => {
     const bf = BloomFilter.createBySize(4096, 3, 9);
     for (let i = 0; i < 100; i++) bf.update(i);
