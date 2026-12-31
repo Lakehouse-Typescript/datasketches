@@ -154,23 +154,13 @@ export class StringSerDe implements SerDe<string> {
 export class Utf16StringSerDe implements SerDe<string> {
   /** Writes `items` to `out`. */
   serialize(out: ByteWriter, items: readonly string[]): void {
-    for (const s of items) {
-      out.u32(s.length);
-      for (let i = 0; i < s.length; i++) out.u16(s.charCodeAt(i));
-    }
+    for (const s of items) out.utf16(s);
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): string[] {
     const r = new Array<string>(count);
-    for (let i = 0; i < count; i++) {
-      const len = input.u32();
-      input.need(len * 2, 'utf16 string');
-      const codes = new Array<number>(len);
-      for (let j = 0; j < len; j++) codes[j] = input.u16();
-      let s = '';
-      for (let j = 0; j < len; j += 4096) s += String.fromCharCode(...codes.slice(j, j + 4096));
-      r[i] = s;
-    }
+    const codes: number[] = [];
+    for (let i = 0; i < count; i++) r[i] = input.utf16(codes);
     return r;
   }
   /** Serialized size of one item in bytes. */

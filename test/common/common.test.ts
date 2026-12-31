@@ -162,6 +162,32 @@ describe('SerDe', () => {
     expect(roundTrip(new StringSerDe(), ['', 'a', 'héllo 😀'])).toEqual(['', 'a', 'héllo 😀']);
     expect(roundTrip(new Utf16StringSerDe(), ['', 'abc', '😀'])).toEqual(['', 'abc', '😀']);
   });
+  it('preserves UTF-16LE code units across chunks and unaligned byte windows', () => {
+    const serde = new Utf16StringSerDe();
+    const items = ['\ufeff\0漢', 'a'.repeat(4095) + '😀', 'b'.repeat(8192), '', '\ud800x\udc00', 'tail'];
+    const expected = new ByteWriter().u8(42);
+    for (const item of items) {
+      const bytes = Buffer.from(item, 'utf16le');
+      expect(serde.sizeOfItem(item)).toBe(4 + bytes.length);
+      expected.u32(item.length).bytes(bytes);
+    }
+    const bytes = expected.toBytes();
+    for (const capacity of [8, bytes.length]) {
+      const out = new ByteWriter(capacity).u8(42);
+      serde.serialize(out, items);
+      expect(out.toBytes()).toEqual(bytes);
+    }
+    const reader = new ByteReader(bytes, 1);
+    expect(serde.deserialize(reader, items.length)).toEqual(items);
+    expect(reader.remaining).toBe(0);
+  });
+  it('checks the whole UTF-16 payload against the reader window before decoding', () => {
+    const serde = new Utf16StringSerDe();
+    const bytes = serializeItems(serde, ['漢'.repeat(4097)]);
+    const reader = new ByteReader(bytes, 0, bytes.length - 1);
+    expect(() => serde.deserialize(reader, 1)).toThrow(SketchFormatError);
+    expect(reader.position).toBe(4);
+  });
   it('keeps leading U+FEFF in each length-prefixed string', () => {
     const items = ['\uFEFF', 'text', '\uFEFFtext'];
     expect(roundTrip(new StringSerDe(), items)).toEqual(items);

@@ -159,6 +159,18 @@ export class ByteWriter {
     return this;
   }
 
+  /** Writes a u32 code unit count followed by UTF-16LE code units. @internal */
+  utf16(value: string): this {
+    const length = value.length;
+    this.ensure(4 + 2 * length);
+    const view = this.view;
+    view.setUint32(this.pos, length, true);
+    let pos = this.pos + 4;
+    for (let i = 0; i < length; i++, pos += 2) view.setUint16(pos, value.charCodeAt(i), true);
+    this.pos = pos;
+    return this;
+  }
+
   /** Writes raw bytes. */
   bytes(src: Uint8Array): this {
     this.ensure(src.length);
@@ -366,6 +378,25 @@ export class ByteReader {
     const v = this.view.getFloat64(this.pos, true);
     this.pos += 8;
     return v;
+  }
+
+  /** Reads a length-prefixed UTF-16LE string using batch-local scratch space. @internal */
+  utf16(codes: number[]): string {
+    const length = this.u32();
+    this.need(2 * length, 'utf16 string');
+    const view = this.view;
+    let pos = this.pos;
+    const end = pos + 2 * length;
+    let value = '';
+    // Bound the argument count and preserve raw code units, including lone surrogates.
+    while (pos < end) {
+      const count = Math.min(4096, (end - pos) / 2);
+      codes.length = count;
+      for (let i = 0; i < count; i++, pos += 2) codes[i] = view.getUint16(pos, true);
+      value += String.fromCharCode(...codes);
+    }
+    this.pos = pos;
+    return value;
   }
 
   /** Returns a view (not a copy) of the next `n` bytes. */
