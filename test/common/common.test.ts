@@ -170,6 +170,29 @@ describe('SerDe', () => {
     const b = serializeItems(new StringSerDe(), ['ab']);
     expect(Array.from(b)).toEqual([2, 0, 0, 0, 97, 98]);
   });
+  it('matches TextEncoder with exact capacity, growth and multi-byte characters across chunks', () => {
+    const items = [
+      '',
+      '\0\u007f\u0080\u07ff\u0800\ufeff',
+      '\ud800x\udc00',
+      'a'.repeat(16 * 1024 - 1) + '😀',
+      '漢😀'.repeat(6000),
+      'tail',
+    ];
+    const serde = new StringSerDe();
+    const encoder = new TextEncoder();
+    const expected = new ByteWriter().u8(42);
+    for (const s of items) {
+      const bytes = encoder.encode(s);
+      expect(serde.sizeOfItem(s)).toBe(4 + bytes.length);
+      expected.u32(bytes.length).bytes(bytes);
+    }
+    for (const capacity of [8, expected.position]) {
+      const out = new ByteWriter(capacity).u8(42);
+      serde.serialize(out, items);
+      expect(out.toBytes()).toEqual(expected.toBytes());
+    }
+  });
   it('detects truncated input', () => {
     const b = serializeItems(new StringSerDe(), ['abcdef']);
     expect(() => new StringSerDe().deserialize(new ByteReader(b.subarray(0, 6)), 1)).toThrow(

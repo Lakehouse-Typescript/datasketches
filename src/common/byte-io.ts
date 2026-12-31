@@ -1,4 +1,5 @@
 import { SketchFormatError } from '../error-definitions.js';
+import { utf8ByteLength, utf8Encoder } from './utf8';
 /*
  * Little-endian binary reader/writer used by all sketch serializers.
  * All DataSketches binary formats are little-endian.
@@ -141,6 +142,20 @@ export class ByteWriter {
     this.ensure(8);
     this.view.setFloat64(this.pos, v, true);
     this.pos += 8;
+    return this;
+  }
+
+  /** Writes a u32 byte length and UTF-8 payload directly into the buffer. @internal */
+  utf8(value: string): this {
+    // At most three bytes per UTF-16 code unit. Only measure near the end of
+    // the buffer so an exactly sized writer never grows unnecessarily.
+    const start = this.pos + 4;
+    if (start + 3 * value.length > this.buf.length) {
+      this.ensure(4 + utf8ByteLength(value));
+    }
+    const { written } = utf8Encoder.encodeInto(value, this.buf.subarray(start));
+    this.view.setUint32(this.pos, written, true);
+    this.pos = start + written;
     return this;
   }
 

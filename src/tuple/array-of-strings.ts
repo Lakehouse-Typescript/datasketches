@@ -7,8 +7,8 @@
 
 import type { ByteReader, ByteWriter } from '../common/byte-io';
 import { SketchFormatError } from '../common/byte-io';
-import { utf8Decode, utf8Encode } from '../common/hash';
 import type { SerDe } from '../common/serde';
+import { utf8ByteLength, utf8Decode } from '../common/utf8';
 import type { TupleSetOperationPolicy, TupleUpdatePolicy } from './tuple-policies';
 import { UpdateTupleSketch, type UpdateTupleSketchOptions } from './tuple-sketch';
 import { xxHash64Words } from '../common/xxhash64';
@@ -98,11 +98,12 @@ export class ArrayOfStringsSerDe implements SerDe<string[]> {
   serialize(out: ByteWriter, items: readonly (readonly string[])[]): void {
     for (const item of items) {
       checkNumNodes(item.length);
-      const encoded = item.map((s) => utf8Encode(s));
-      let total = 5;
-      for (const e of encoded) total += 4 + e.length;
-      out.u32(total).u8(item.length);
-      for (const e of encoded) out.u32(e.length).bytes(e);
+      const start = out.position;
+      out.u32(0).u8(item.length);
+      for (const s of item) {
+        out.utf8(s);
+      }
+      out.setU32(start, out.position - start);
     }
   }
 
@@ -137,7 +138,9 @@ export class ArrayOfStringsSerDe implements SerDe<string[]> {
   sizeOfItem(item: readonly string[]): number {
     checkNumNodes(item.length);
     let total = 5;
-    for (const s of item) total += 4 + utf8Encode(s).length;
+    for (const s of item) {
+      total += 4 + utf8ByteLength(s);
+    }
     return total;
   }
 }

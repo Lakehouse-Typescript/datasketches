@@ -15,6 +15,7 @@
  */
 
 import { murmurHash3Word64, murmurHash3Words, type Hash128Words } from './murmur3';
+import { utf8Encoder } from './utf8';
 
 /** A value that can be presented to a hashing sketch. */
 export type SketchInput = number | bigint | string | Uint8Array | ArrayBufferView;
@@ -23,7 +24,6 @@ const f64 = new Float64Array(1);
 const u32OfF64 = new Uint32Array(f64.buffer);
 const TWO_POW_63 = 9223372036854775808;
 
-const encoder = new TextEncoder();
 let strBuf = new Uint8Array(256);
 
 /** Hashes an int64 given as a JS number (must be an integer with |v| < 2^63). */
@@ -78,7 +78,7 @@ export function hashString(value: string, seedHi: number, seedLo: number, out: H
   if (value.length === 0) return false;
   const maxLen = value.length * 3;
   if (strBuf.length < maxLen) strBuf = new Uint8Array(Math.max(maxLen, strBuf.length * 2));
-  const { written } = encoder.encodeInto(value, strBuf);
+  const { written } = utf8Encoder.encodeInto(value, strBuf);
   murmurHash3Words(strBuf, 0, written, seedHi, seedLo, out);
   return true;
 }
@@ -95,18 +95,6 @@ export function hashBytes(
     value instanceof Uint8Array ? value : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   murmurHash3Words(bytes, 0, bytes.length, seedHi, seedLo, out);
   return true;
-}
-
-/** Encodes a string as UTF-8. */
-export function utf8Encode(value: string): Uint8Array {
-  return encoder.encode(value);
-}
-
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-
-/** Decodes UTF-8 bytes into a string. */
-export function utf8Decode(bytes: Uint8Array): string {
-  return decoder.decode(bytes);
 }
 
 /**

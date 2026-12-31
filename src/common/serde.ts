@@ -5,7 +5,7 @@
  */
 
 import { ByteReader, ByteWriter, SketchFormatError } from './byte-io';
-import { utf8Decode, utf8Encode } from './hash';
+import { utf8ByteLength, utf8Decode } from './utf8';
 
 /** Serializes and deserializes arrays of items of type T. */
 export interface SerDe<T> {
@@ -126,9 +126,7 @@ export class StringSerDe implements SerDe<string> {
   /** Writes `items` to `out`. */
   serialize(out: ByteWriter, items: readonly string[]): void {
     for (const s of items) {
-      const b = utf8Encode(s);
-      out.u32(b.length);
-      out.bytes(b);
+      out.utf8(s);
     }
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
@@ -145,7 +143,7 @@ export class StringSerDe implements SerDe<string> {
   }
   /** Serialized size of one item in bytes. */
   sizeOfItem(item: string): number {
-    return 4 + utf8Encode(item).length;
+    return 4 + utf8ByteLength(item);
   }
 }
 

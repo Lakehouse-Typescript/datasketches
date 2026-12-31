@@ -475,6 +475,25 @@ describe('array of strings sketches', () => {
     });
   }
 
+  it('writes each string array length relative to its start, including after buffer growth', () => {
+    const serde = new ArrayOfStringsSerDe();
+    const items = [[], ['\uFEFF', '😀', ''], ['東京'.repeat(100)], ['last']];
+    const out = new ByteWriter(8).u8(42);
+    serde.serialize(out, items);
+    const reader = new ByteReader(out.toBytes());
+    const encoder = new TextEncoder();
+    expect(reader.u8()).toBe(42);
+    for (const item of items) {
+      const size = 5 + item.reduce((n, s) => n + 4 + encoder.encode(s).length, 0);
+      expect(serde.sizeOfItem(item)).toBe(size);
+      expect(reader.u32()).toBe(size);
+      reader.skip(size - 4);
+    }
+    expect(reader.remaining).toBe(0);
+    reader.seek(1);
+    expect(serde.deserialize(reader, items.length)).toEqual(items);
+  });
+
   it('serde validation', () => {
     const serde = new ArrayOfStringsSerDe();
     const tooMany = Array.from({ length: 128 }, (_, i) => String(i));
