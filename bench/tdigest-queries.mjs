@@ -8,6 +8,7 @@ const random = new current.Xoshiro128Random(152);
 const values = Float64Array.from({ length: 100_000 }, () => random.nextDouble());
 const probes = Float64Array.from({ length: 4096 }, () => random.nextDouble());
 const splits = Array.from({ length: 99 }, (_, i) => (i + 1) / 100);
+const dense = Array.from({ length: 999 }, (_, i) => (i + 1) / 1000);
 
 function measure(name, digests, query, batch) {
   const samples = digests.map(() => []);
@@ -49,5 +50,7 @@ for (const type of ['TDigestDouble', 'TDigestFloat']) {
     measure('quantile', digests, (d, i) => d.getQuantile(probes[i]), probes.length);
     measure('rank', digests, (d, i) => d.getRank(probes[i]), probes.length);
     measure('CDF (99 splits)', digests, (d, i) => d.getCDF(splits)[i], splits.length);
+    measure('CDF (999 splits)', digests, (d, i) => d.getCDF(dense)[i], 100);
+    measure('PMF (999 splits)', digests, (d, i) => d.getPMF(dense)[i], 100);
   }
 }

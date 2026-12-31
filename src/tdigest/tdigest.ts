@@ -301,10 +301,11 @@ export abstract class TDigestBase {
 
   // Each centroid's midpoint is the weight before it plus half its own weight.
   // Delay allocation for short percentile reports.
-  private getMidpoints(): Float64Array | null {
+  private getMidpoints(queries = 1): Float64Array | null {
     const threshold = this.isFloat ? 2 : 8;
     if (this.queryCount >= threshold) return this.midpoints;
-    if (++this.queryCount < threshold) return null;
+    this.queryCount += queries;
+    if (this.queryCount < threshold) return null;
 
     const weights = this.weights;
     const num = this.numCentroids;
@@ -387,7 +388,16 @@ export abstract class TDigestBase {
     if (upper === 0) throw new Error('upper == begin in get_rank()');
     if (value < means[lower]!) --lower;
     if (upper === num || !(means[upper - 1]! < value)) --upper;
-    const midpoints = this.getMidpoints();
+    return this.interpolateRank(value, lower, upper, this.getMidpoints());
+  }
+
+  private interpolateRank(
+    value: number,
+    lower: number,
+    upper: number,
+    midpoints: Float64Array | null,
+  ): number {
+    const { means, weights, isFloat, centroidsWeight: cw } = this;
     let weightBelow: number;
     let weightDelta: number;
     if (midpoints) {
@@ -538,12 +548,41 @@ export abstract class TDigestBase {
    */
   getCDF(splitPoints: readonly number[]): number[] {
     if (this.isEmpty()) throw new Error(EMPTY_MESSAGE);
-    const points = this.isFloat ? Array.from(splitPoints, fround) : splitPoints;
-    checkSplitPoints(points);
-    const ranks = new Array<number>(points.length + 1);
-    for (let i = 0; i < points.length; i++) ranks[i] = this.getRank(points[i]!);
-    ranks[points.length] = 1;
+    // Consume the validated splits in order, overwriting each with its rank.
+    const ranks = prepareSplitPoints(splitPoints, this.isFloat);
+    const size = ranks.length - 1;
+    let i = size >= 16 ? this.scanRanks(ranks, size) : 0;
+    for (; i < size; i++) ranks[i] = this.getRank(ranks[i]!);
+    ranks[size] = 1;
     return ranks;
+  }
+
+  // Return the first split still needing a scalar lookup.
+  private scanRanks(ranks: number[], size: number): number {
+    let i = 0;
+    // Keep getRank's lazy compression and left-tail interpolation.
+    while (i < size && (this.numBuffered > 0 || ranks[i]! < this.means[0]!)) {
+      ranks[i] = this.getRank(ranks[i]!);
+      i++;
+    }
+    const num = this.numCentroids;
+    const means = this.means;
+    const remaining = size - i;
+    // A full scan is only worthwhile for dense grids. Use scalar lookups in the right tail.
+    if (num < 2 || remaining * 4 < num || ranks[i]! > means[num - 1]!) return i;
+    const midpoints = this.getMidpoints(remaining);
+    if (!midpoints) return i;
+
+    let cursor = 0;
+    while (i < size && ranks[i]! <= means[num - 1]!) {
+      const value = ranks[i]!;
+      while (means[cursor]! < value) cursor++;
+      // An exact hit spans the whole run of equal means, including unequal weights.
+      const lower = means[cursor] === value ? cursor : cursor - 1;
+      while (cursor + 1 < num && means[cursor + 1] === value) cursor++;
+      ranks[i++] = this.interpolateRank(value, lower, cursor, midpoints);
+    }
+    return i;
   }
 
   /**
@@ -923,16 +962,22 @@ function checkFinite(value: number, name: string): void {
   if (!Number.isFinite(value)) throw new SketchFormatError(`${name} must not be infinite`);
 }
 
-function checkSplitPoints(values: readonly number[]): void {
-  const n = values.length;
-  for (let i = 0; i < n; i++) {
-    const v = values[i]!;
+// Validate at storage precision before any query can compress the buffer.
+function prepareSplitPoints(values: readonly number[], isFloat: boolean): number[] {
+  const size = values.length;
+  const points = new Array<number>(size + 1);
+  let previous = -Infinity;
+  for (let i = 0; i < size; i++) {
+    const v = isFloat ? fround(values[i]!) : values[i]!;
     if (typeof v !== 'number') throw new TypeError('split points must be numbers');
     if (Number.isNaN(v)) throw new RangeError('Values must not be NaN');
-    if (i < n - 1 && !(v < values[i + 1]!)) {
+    if (i > 0 && !(previous < v)) {
       throw new RangeError('Values must be unique and monotonically increasing');
     }
+    points[i] = v;
+    previous = v;
   }
+  return points;
 }
 
 // C++ interpolate: opposite signs can overflow the difference even when both endpoints are finite.

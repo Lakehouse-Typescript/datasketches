@@ -31,6 +31,15 @@ function approxRel(actual: number, expected: number, epsilon: number): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(epsilon * Math.abs(expected));
 }
 
+function checkHistogram(td: TDigestBase, points: number[]): void {
+  const scalar = td.copy();
+  const cdf = [...points.map((x) => scalar.getRank(x)), 1];
+  const pmf = cdf.map((rank, i) => (i === 0 ? rank : rank - cdf[i - 1]!));
+  expect(td.getCDF(points)).toEqual(cdf);
+  expect(td.getPMF(points)).toEqual(pmf);
+  expect(td.serialize(true)).toEqual(scalar.serialize(true));
+}
+
 function sketchFromCentroids(min: number, max: number, centroids: [number, number][]): TDigestDouble {
   const bytes = new Uint8Array(FIRST_CENTROID_MEAN_OFFSET + centroids.length * 16);
   const v = new DataView(bytes.buffer);
@@ -126,6 +135,31 @@ describe('t-Digest', () => {
   });
 
   for (const Ctor of [TDigestDouble, TDigestFloat]) {
+    it(`matches scalar ranks for dense histograms after updates and merges (${Ctor.name})`, () => {
+      const td = new Ctor({ k: 50 });
+      for (let i = 0; i < 5000; i++) td.update((i % 13) / 10);
+      const points = Array.from({ length: 201 }, (_, i) => (i - 40) / 100);
+      checkHistogram(td, points);
+      td.update(1.3);
+      checkHistogram(td, points);
+      const other = new Ctor({ k: 50 });
+      for (let i = 0; i < 1000; i++) other.update(i / 1000);
+      const target: TDigestBase = td;
+      target.merge(other);
+      checkHistogram(td, points);
+    });
+
+    it(`leaves buffered data untouched for invalid or out-of-range grids (${Ctor.name})`, () => {
+      const td = new Ctor();
+      td.update(0);
+      td.update(1);
+      const outside = Array.from({ length: 40 }, (_, i) => (i < 20 ? i - 20 : i - 18));
+      const before = td.serialize(true);
+      checkHistogram(td, outside);
+      expect(() => td.getCDF([0, ...outside.slice(20), NaN])).toThrow(RangeError);
+      expect(td.serialize(true)).toEqual(before);
+    });
+
     it(`keeps repeated queries aligned after updates and merges (${Ctor.name})`, () => {
       const td = new Ctor({ k: 50 });
       for (let i = 0; i < 5000; i++) td.update(i % 13);
@@ -182,6 +216,19 @@ describe('t-Digest', () => {
     });
   }
 
+  it('matches scalar ranks at weighted ties, between centroids and in both tails', () => {
+    const td = sketchFromCentroids(-10, 10, [
+      [-8, 3],
+      [-8, 5],
+      [0, 7],
+      [0, 2],
+      [0, 1],
+      [8, 2],
+      [8, 4],
+    ]);
+    checkHistogram(td, [-Infinity, ...Array.from({ length: 81 }, (_, i) => i / 4 - 10), Infinity]);
+  });
+
   it('retains the scan rounding when half-integer weights lose precision', () => {
     const td = sketchFromCentroids(0, 60, [
       [0, 1],
@@ -194,6 +241,10 @@ describe('t-Digest', () => {
     ]);
     const rank = td.getRank(12);
     for (let i = 0; i < 10; i++) expect(td.getRank(12)).toBe(rank);
+    checkHistogram(
+      td,
+      Array.from({ length: 61 }, (_, i) => i),
+    );
     const n = td.getTotalWeight();
     expect(td.getQuantile((n - 5) / n)).toBe(35);
   });
