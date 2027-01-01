@@ -5,6 +5,25 @@ let scratch: Uint8Array | undefined;
 
 /** Counts UTF-8 bytes with bounded scratch space, even for long strings. */
 export function utf8ByteLength(value: string): number {
+  // Most sketch labels are short. Count their bytes without encoding them twice.
+  if (value.length <= 64) {
+    let length = value.length;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code < 128) continue;
+      if (code < 2048) length++;
+      else {
+        // A surrogate pair needs four bytes for two code units. A lone
+        // surrogate becomes U+FFFD, which needs three bytes for one unit.
+        length += 2;
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) i++;
+        }
+      }
+    }
+    return length;
+  }
   scratch ??= new Uint8Array(16 * 1024);
   let { read, written } = utf8Encoder.encodeInto(value, scratch);
   while (read < value.length) {

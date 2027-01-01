@@ -219,6 +219,20 @@ describe('SerDe', () => {
       expect(out.toBytes()).toEqual(expected.toBytes());
     }
   });
+  it('keeps UTF-8 byte lengths exact across the short label boundary', () => {
+    const serde = new StringSerDe();
+    const encoder = new TextEncoder();
+    for (const length of [0, 1, 62, 63, 64, 65]) {
+      for (const tail of ['', '\u007f', '\u0080', '\u07ff', '\u0800', '\ud800', '\udfff', '🌍']) {
+        const value = 'a'.repeat(length) + tail;
+        const expected = encoder.encode(value);
+        expect(serde.sizeOfItem(value)).toBe(expected.length + 4);
+        const writer = new ByteWriter(expected.length + 4);
+        serde.serialize(writer, [value]);
+        expect(writer.toBytes().subarray(4)).toEqual(expected);
+      }
+    }
+  });
   it('detects truncated input', () => {
     const b = serializeItems(new StringSerDe(), ['abcdef']);
     expect(() => new StringSerDe().deserialize(new ByteReader(b.subarray(0, 6)), 1)).toThrow(

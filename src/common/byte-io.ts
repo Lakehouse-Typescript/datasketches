@@ -153,6 +153,21 @@ export class ByteWriter {
     if (start + 3 * value.length > this.buf.length) {
       this.ensure(4 + utf8ByteLength(value));
     }
+    // Short ASCII labels can go directly into the destination. For other text
+    // the platform encoder handles surrogate pairs and replacement characters.
+    if (value.length <= 64) {
+      let i = 0;
+      for (; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code >= 128) break;
+        this.buf[start + i] = code;
+      }
+      if (i === value.length) {
+        this.view.setUint32(this.pos, i, true);
+        this.pos = start + i;
+        return this;
+      }
+    }
     const { written } = utf8Encoder.encodeInto(value, this.buf.subarray(start));
     this.view.setUint32(this.pos, written, true);
     this.pos = start + written;
