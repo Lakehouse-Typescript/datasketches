@@ -467,6 +467,45 @@ export interface KolmogorovSmirnovSketch<T> {
   getNormalizedRankError(pmf: boolean): number;
 }
 
+// The maximum CDF gap can only grow. Boolean tests may stop at the first rejection.
+function scanDelta<T>(
+  sketch1: KolmogorovSmirnovSketch<T>,
+  sketch2: KolmogorovSmirnovSketch<T>,
+  comparator: Comparator<T>,
+  threshold: number,
+): number {
+  const view1 = sketch1.getSortedView();
+  const view2 = sketch2.getSortedView();
+  const n1 = sketch1.getN();
+  const n2 = sketch2.getN();
+  const s1 = view1.size();
+  const s2 = view2.size();
+  let i1 = 0;
+  let i2 = 0;
+  let delta = 0;
+  while (i1 < s1 && i2 < s2) {
+    const w1 = view1.getCumulativeWeight(i1, false) / n1;
+    const w2 = view2.getCumulativeWeight(i2, false) / n2;
+    delta = Math.max(delta, Math.abs(w1 - w2));
+    if (delta > threshold) return delta;
+    const a = view1.getItem(i1);
+    const b = view2.getItem(i2);
+    const order = comparator(a, b);
+    if (order < 0) i1++;
+    else if (order > 0) i2++;
+    else {
+      // Unlike the C++ entry-by-entry walk, compare only complete CDF jumps at ties.
+      do i1++;
+      while (i1 < s1 && comparator(a, view1.getItem(i1)) === 0);
+      do i2++;
+      while (i2 < s2 && comparator(b, view2.getItem(i2)) === 0);
+    }
+  }
+  const w1 = i1 === s1 ? 1 : view1.getCumulativeWeight(i1, false) / n1;
+  const w2 = i2 === s2 ? 1 : view2.getCumulativeWeight(i2, false) / n2;
+  return Math.max(delta, Math.abs(w1 - w2));
+}
+
 /**
  * Kolmogorov-Smirnov test between two quantiles sketches of the same type.
  * Port of C++ `kolmogorov_smirnov`.
@@ -478,42 +517,19 @@ export const KolmogorovSmirnov = {
     sketch2: KolmogorovSmirnovSketch<T>,
     comparator: Comparator<T>,
   ): number {
-    const view1 = sketch1.getSortedView();
-    const view2 = sketch2.getSortedView();
-    const n1 = sketch1.getN();
-    const n2 = sketch2.getN();
-    const s1 = view1.size();
-    const s2 = view2.size();
-    let i1 = 0;
-    let i2 = 0;
-    let delta = 0;
-    while (i1 < s1 && i2 < s2) {
-      const w1 = view1.getCumulativeWeight(i1, false) / n1;
-      const w2 = view2.getCumulativeWeight(i2, false) / n2;
-      delta = Math.max(delta, Math.abs(w1 - w2));
-      const a = view1.getItem(i1);
-      const b = view2.getItem(i2);
-      const order = comparator(a, b);
-      if (order < 0) i1++;
-      else if (order > 0) i2++;
-      else {
-        // Unlike the C++ entry-by-entry walk, compare only complete CDF jumps at ties.
-        do i1++;
-        while (i1 < s1 && comparator(a, view1.getItem(i1)) === 0);
-        do i2++;
-        while (i2 < s2 && comparator(b, view2.getItem(i2)) === 0);
-      }
-    }
-    const w1 = i1 === s1 ? 1 : view1.getCumulativeWeight(i1, false) / n1;
-    const w2 = i2 === s2 ? 1 : view2.getCumulativeWeight(i2, false) / n2;
-    return Math.max(delta, Math.abs(w1 - w2));
+    return scanDelta(sketch1, sketch2, comparator, Infinity);
   },
 
   /** Delta threshold adjusted by the rank error of both sketches, at significance level p. */
   threshold<T>(sketch1: KolmogorovSmirnovSketch<T>, sketch2: KolmogorovSmirnovSketch<T>, p: number): number {
+    if (!Number.isFinite(p) || p <= 0 || p >= 1) {
+      throw new RangeError('Expected significance level in (0, 1)');
+    }
     const r1 = sketch1.getNumRetained();
     const r2 = sketch2.getNumRetained();
-    const alphaFactor = Math.sqrt(-0.5 * crLog(0.5 * p));
+    // Halving a subnormal probability may round to zero.
+    const logHalfP = p < 2 ** -1021 ? crLog(p) - Math.LN2 : crLog(0.5 * p);
+    const alphaFactor = Math.sqrt(-0.5 * logHalfP);
     const deltaAreaThreshold = alphaFactor * Math.sqrt((r1 + r2) / (r1 * r2));
     const eps1 = sketch1.getNormalizedRankError(false);
     const eps2 = sketch2.getNormalizedRankError(false);
@@ -530,8 +546,7 @@ export const KolmogorovSmirnov = {
     p: number,
     comparator: Comparator<T>,
   ): boolean {
-    return (
-      KolmogorovSmirnov.delta(sketch1, sketch2, comparator) > KolmogorovSmirnov.threshold(sketch1, sketch2, p)
-    );
+    const threshold = KolmogorovSmirnov.threshold(sketch1, sketch2, p);
+    return scanDelta(sketch1, sketch2, comparator, threshold) > threshold;
   },
 };
