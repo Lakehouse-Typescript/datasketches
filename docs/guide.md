@@ -343,13 +343,13 @@ Node.js 24 on x86-64 (`npm run bench`, best of 5 runs of 2 million updates):
 
 Hashing uses an allocation-free MurmurHash3 written in 32-bit integer arithmetic (about 33 ns per
 64-bit key), and internal storage uses typed arrays throughout. Deserialization fully validates
-the image, so a corrupted sketch is rejected rather than producing wrong answers later; that takes
+the image and flags corruption before the first query. Validation takes
 about 20 µs for an lgK=12 HLL sketch and 35 µs for a 57 KB Theta sketch.
 
 ## Numeric precision
 
-- Stream lengths and weights are JavaScript numbers, exact up to 2^53. Serialized sketches with
-  larger counts are rejected rather than read with lost precision.
+- Stream lengths and weights are JavaScript numbers, exact up to 2^53. The reader reports an error for
+  larger counts to preserve precision.
 - Theta and Tuple hash values are 64-bit and stored as `bigint`s; their iterators yield `bigint`s.
 
 ## Development
