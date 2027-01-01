@@ -1,5 +1,7 @@
 # datasketches
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 A TypeScript implementation of [Apache DataSketches](https://datasketches.apache.org/)
 algorithms for distinct counts, quantiles, frequent items, membership, and
 sampling. Sketches summarize input streams using bounded memory and provide

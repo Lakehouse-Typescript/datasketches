@@ -1,5 +1,7 @@
 # DataSketches TypeScript documentation
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 The [examples guide](guide.md) contains usage examples for each sketch family.
 
 ## By task

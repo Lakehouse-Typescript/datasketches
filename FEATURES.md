@@ -1,6 +1,6 @@
 # DataSketches features
 
-[Quick start](README.md#quick-start) · [datasketches](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Guide](GUIDE.md)
 
 ## Estimate distributions
 

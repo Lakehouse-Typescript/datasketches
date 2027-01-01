@@ -1,6 +1,8 @@
 # DataSketches sampling, quantiles and buffers
 
-[Quick start](README.md) · [Development](#development) · [Byte offsets](#read-a-sketch-at-a-byte-offset)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Features](FEATURES.md)
+
+[Development](#development) · [Byte offsets](#read-a-sketch-at-a-byte-offset)
 
 ## Combine reservoirs of different sizes
 

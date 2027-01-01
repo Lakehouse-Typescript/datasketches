@@ -2,15 +2,17 @@
 
 Estimate how many people visited a site, the median response time or which items appeared most often. DataSketches keeps a compact summary of each stream in TypeScript. You can combine summaries and share them with Apache DataSketches applications in Java, C++ and Python.
 
-Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#summarize-a-batch-of-predictions) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 18+ · [`datasketches` on npm](https://www.npmjs.com/package/datasketches) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Summarize a batch of predictions](#summarize-a-batch-of-predictions) · [Features](https://github.com/Lakehouse-Typescript/datasketches/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
+
+Estimate the number of distinct users in a stream of 200,000 events. Each of the 100,000 users appears twice.
 
 ```sh
 npm install datasketches
 ```
 
-Count distinct users with a HyperLogLog sketch. Each of 100,000 users appears twice in the stream, for 200,000 updates in all. Save this as `example.mjs` and run `node example.mjs`.
+Save this as `example.mjs` and run `node example.mjs`. The example uses a HyperLogLog sketch.
 
 ```js
 import { HllSketch } from 'datasketches';
@@ -41,6 +43,10 @@ Send the bytes from `sketch.serializeCompact()` to another process. In TypeScrip
 The [columnar training example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/independent-packages.md#train-on-columns) feeds model predictions into a KLL sketch. Compare the minimum, median and maximum with the predictions from the plain-array model.
 
 [Examples](docs/guide.md) · [Compatibility](docs/COMPATIBILITY.md) · [Buffers and development](https://github.com/Lakehouse-Typescript/datasketches/blob/main/GUIDE.md) · [Contributing](CONTRIBUTING.md)
+
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mjs). Compare the estimated count and its bounds with 100,000 distinct users.
 
 ## Install from source
 

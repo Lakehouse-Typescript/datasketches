@@ -1,5 +1,9 @@
 # Implementation conventions
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
+[Layout](#layout) · [Language rules](#language-rules) · [Numbers](#numbers) · [Hashing user input](#hashing-user-input) · [API shape](#api-shape) · [Testing](#testing) · [Quality gates](#quality-gates)
+
 This library is a faithful TypeScript port of [Apache DataSketches](https://datasketches.apache.org/).
 The reference is the C++ implementation (`datasketches-cpp`), whose binary formats are shared
 with Java and Python. **Every sketch must be binary compatible with the reference**: bytes

@@ -215,6 +215,7 @@
     "sampling"
   ],
   "scripts": {
+    "demo": "npm run build && node examples/quickstart.mjs",
     "prepack": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "npm run build && tsc --noEmit -p tsconfig.json",

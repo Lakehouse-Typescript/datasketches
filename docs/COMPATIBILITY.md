@@ -1,5 +1,9 @@
 # Cross-language compatibility
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
+[How compatibility is verified](#how-compatibility-is-verified) · [Reference versions](#reference-versions) · [Floating-point functions and engine independence](#floating-point-functions-and-engine-independence) · [Choosing cross-language formats](#choosing-cross-language-formats) · [Running the compatibility suite](#running-the-compatibility-suite) · [Input hashing rules](#input-hashing-rules) · [Numeric limits](#numeric-limits)
+
 Apache DataSketches defines one binary format per sketch family, shared by the Java, C++ and
 Python libraries. This port reads and writes the same formats, so a sketch built in a browser or
 a Node.js service can be merged with sketches built in Spark (Java), Druid, PostgreSQL, BigQuery
