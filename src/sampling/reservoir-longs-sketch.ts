@@ -17,6 +17,7 @@ import {
   writeReservoirPreamble,
   type ReservoirDeserializeOptions,
   type ReservoirSketchOptions,
+  type ReservoirSampleOptions,
 } from './reservoir-items-sketch';
 import {
   checkIntRange,
@@ -69,7 +70,7 @@ export class ReservoirLongsSketch {
     samples: ArrayLike<bigint | number>,
     n: number,
     k: number,
-    options: { resizeFactor?: ResizeFactor; random?: RandomSource } = {},
+    options: ReservoirSampleOptions = {},
   ): ReservoirLongsSketch {
     checkIntRange('k', k, 2, RESERVOIR_MAX_K);
     checkIntRange('n', n, 0, RESERVOIR_MAX_ITEMS_SEEN);

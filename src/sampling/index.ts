@@ -22,6 +22,7 @@ export {
   ReservoirItemsSketch,
   RESERVOIR_MAX_ITEMS_SEEN,
   type ReservoirSketchOptions,
+  type ReservoirSampleOptions,
   type ReservoirDeserializeOptions,
   type ReservoirItemsDeserializeOptions,
 } from './reservoir-items-sketch';

@@ -44,6 +44,8 @@ export interface ReservoirSketchOptions {
   random?: RandomSource;
 }
 
+export type ReservoirSampleOptions = Pick<ReservoirSketchOptions, 'resizeFactor' | 'random'>;
+
 /** Options for deserializing reservoir sketches and unions. */
 export interface ReservoirDeserializeOptions {
   /** Source of randomness for subsequent updates (default: Math.random). */
@@ -208,7 +210,7 @@ export class ReservoirItemsSketch<T> {
     samples: readonly T[],
     n: number,
     k: number,
-    options: { resizeFactor?: ResizeFactor; random?: RandomSource } = {},
+    options: ReservoirSampleOptions = {},
   ): ReservoirItemsSketch<T> {
     checkIntRange('k', k, 2, RESERVOIR_MAX_K);
     checkIntRange('n', n, 0, RESERVOIR_MAX_ITEMS_SEEN);
