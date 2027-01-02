@@ -101,15 +101,28 @@ export class Int64NumberSerDe implements SerDe<number> {
 
 /** Signed 32-bit integers. C++ `serde<int32_t>`, Java `ArrayOfIntegersSerDe` (if any), Python `PyIntsSerDe`. */
 export class Int32SerDe implements SerDe<number> {
-  /** Writes `items` to `out`. */
+  /** Writes `items` to `out`. Throws RangeError for values outside the signed int32 domain. */
   serialize(out: ByteWriter, items: readonly number[]): void {
-    for (const v of items) out.i32(v);
+    for (const v of items) {
+      if (!Number.isInteger(v) || v < -2147483648 || v > 2147483647) {
+        throw new RangeError(`not a signed 32-bit integer: ${v}`);
+      }
+      out.i32(v);
+    }
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): number[] {
     input.need(count * 4, 'ints');
     const r = new Array<number>(count);
-    for (let i = 0; i < count; i++) r[i] = input.i32();
+    // Avoid creating a view for small batches. Larger batches have already
+    // passed the bounds check and can read unaligned little-endian data directly.
+    if (count < 64) {
+      for (let i = 0; i < count; i++) r[i] = input.i32();
+    } else {
+      const bytes = input.bytesView(count * 4);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < count; i++) r[i] = view.getInt32(i * 4, true);
+    }
     return r;
   }
   /** Serialized size of one item in bytes. */
