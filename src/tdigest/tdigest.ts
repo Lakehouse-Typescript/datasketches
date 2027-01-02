@@ -14,6 +14,16 @@ import { ByteReader, ByteWriter, SketchFormatError } from '../common/byte-io';
 import { crLog } from '../common/cr-math';
 import { checkedWeightSum } from '../common/weight';
 import { stableSortByMean } from './sort';
+import {
+  fround,
+  type TDigestRankOptions,
+  useLegacyRanks,
+  prepareSplitPoints,
+  weightedAverage,
+  lowerBound,
+  upperBound,
+} from './rank';
+export type { TDigestRankOptions } from './rank';
 
 const EMPTY_MESSAGE = 'operation is undefined for an empty sketch';
 
@@ -29,8 +39,6 @@ const FLAG_IS_SINGLE_VALUE = 1 << 1;
 const FLAG_REVERSE_MERGE = 1 << 2;
 
 const TWO32 = 4294967296;
-const fround = Math.fround;
-
 /** Options for constructing a t-Digest. */
 export interface TDigestOptions {
   /** Compression parameter k (at least 10, at most 65535); larger is more accurate. Default 200. */
@@ -41,19 +49,6 @@ export interface TDigestOptions {
 export interface TDigestQuantileOptions {
   /** Select Apache DataSketches C++ 5.2 interpolation. Defaults to the current C++ behavior. */
   interpolation?: 'current' | 'apache-5.2';
-}
-
-/** Options for t-Digest rank, CDF and PMF queries. */
-export interface TDigestRankOptions {
-  /** Select the older treatment of tied means and float arithmetic used by Apache 5.2. */
-  interpolation?: 'current' | 'apache-5.2';
-}
-
-function useLegacyRanks(options?: TDigestRankOptions): boolean {
-  const mode = options?.interpolation ?? 'current';
-  if (mode === 'apache-5.2') return true;
-  if (mode !== 'current') throw new RangeError('Unsupported rank interpolation');
-  return false;
 }
 
 /** A centroid of a t-Digest: the mean of a cluster of values and the number of values in it. */
@@ -990,44 +985,12 @@ function checkFinite(value: number, name: string): void {
   if (!Number.isFinite(value)) throw new SketchFormatError(`${name} must not be infinite`);
 }
 
-// Validate at storage precision before any query can compress the buffer.
-function prepareSplitPoints(values: readonly number[], isFloat: boolean): number[] {
-  const size = values.length;
-  const points = new Array<number>(size + 1);
-  let previous = -Infinity;
-  for (let i = 0; i < size; i++) {
-    const v = isFloat ? fround(values[i]!) : values[i]!;
-    if (typeof v !== 'number') throw new TypeError('split points must be numbers');
-    if (Number.isNaN(v)) throw new RangeError('Values must not be NaN');
-    if (i > 0 && !(previous < v)) {
-      throw new RangeError('Values must be unique and monotonically increasing');
-    }
-    points[i] = v;
-    previous = v;
-  }
-  return points;
-}
-
 // C++ interpolate: opposite signs can overflow the difference even when both endpoints are finite.
 function interpolate(a: number, b: number, t: number): number {
   // At the last centroid midpoint, a + (b - a) can lose b entirely.
   if (t === 1) return b;
   const span = b - a;
   return Number.isFinite(span) ? a + t * span : a * (1 - t) + b * t;
-}
-
-function weightedAverage(x1: number, w1: number, x2: number, w2: number): number {
-  if (x1 === x2 || w2 === 0) return x1;
-  if (w1 === 0) return x2;
-  const total = w1 + w2;
-  // Match the C++ evaluation order for ordinary values, with scaling for overflow.
-  let average = (x1 * w1 + x2 * w2) / total;
-  if (!Number.isFinite(average)) {
-    average = x1 * (w1 / total) + x2 * (w2 / total);
-    if (!Number.isFinite(average)) average = x1 + (x2 - x1) * (w2 / total);
-  }
-  // Rounding can move the result outside two closely spaced, ordered means.
-  return Math.max(x1, Math.min(x2, average));
 }
 
 function ratioOfDifferences(a: number, b: number, c: number, d: number): number {
@@ -1046,30 +1009,6 @@ function reverse(means: Float64Array | Float32Array, weights: Float64Array, from
     weights[i] = weights[j]!;
     weights[j] = w;
   }
-}
-
-/** first index in [from, to) with means[i] >= value (std::lower_bound with centroid_cmp) */
-function lowerBound(means: Float64Array | Float32Array, from: number, to: number, value: number): number {
-  let lo = from;
-  let hi = to;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (means[mid]! < value) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** first index in [from, to) with value < means[i] (std::upper_bound with centroid_cmp) */
-function upperBound(means: Float64Array | Float32Array, from: number, to: number, value: number): number {
-  let lo = from;
-  let hi = to;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (value < means[mid]!) hi = mid;
-    else lo = mid + 1;
-  }
-  return lo;
 }
 
 /**

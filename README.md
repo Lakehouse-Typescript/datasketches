@@ -1,4 +1,4 @@
-# DataSketches
+# DataSketches - Estimate distinct counts and quantiles in TypeScript
 
 Estimate how many people visited a site, the median response time or which items appeared most often. DataSketches keeps a compact summary of each stream in TypeScript. You can combine summaries and share them with Apache DataSketches applications in Java, C++ and Python.
 
