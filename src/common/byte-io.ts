@@ -18,6 +18,7 @@ export class ByteWriter {
 
   /** Creates a writer with the given initial capacity in bytes (it grows as needed). */
   constructor(initialCapacity = 64) {
+    if (!Number.isFinite(initialCapacity)) throw new RangeError('capacity must be finite');
     this.buf = new Uint8Array(Math.max(8, initialCapacity));
     this.view = new DataView(this.buf.buffer);
   }

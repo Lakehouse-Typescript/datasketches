@@ -171,6 +171,21 @@ export class StringSerDe implements SerDe<string> {
       if (len > input.remaining) {
         throw new SketchFormatError(`string length ${len} exceeds remaining bytes ${input.remaining}`);
       }
+      // Avoid a temporary view and decoder call for short ASCII labels.
+      if (len <= 12) {
+        const start = input.position;
+        let label = '';
+        for (let j = 0; j < len; j++) {
+          const code = input.bytes[start + j]!;
+          if (code >= 128) break;
+          label += String.fromCharCode(code);
+        }
+        if (label.length === len) {
+          input.skip(len);
+          r[i] = label;
+          continue;
+        }
+      }
       r[i] = utf8Decode(input.bytesView(len));
     }
     return r;

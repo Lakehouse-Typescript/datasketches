@@ -635,3 +635,21 @@ describe('log2Floor beyond 32 bits', () => {
     }
   });
 });
+
+describe('binary buffer boundaries', () => {
+  it('rejects non-finite writer capacities before growth', () => {
+    for (const capacity of [NaN, Infinity, -Infinity]) {
+      expect(() => new ByteWriter(capacity)).toThrow(RangeError);
+    }
+  });
+
+  it('reads short labels and UTF-8 fallback from a bounded subarray', () => {
+    const labels = ['', 'a\0b', 'x'.repeat(12), 'y'.repeat(13), 'abc😀', '\ufeff', 'tail'];
+    const serde = new StringSerDe();
+    const out = new ByteWriter().u8(1).u8(2);
+    serde.serialize(out, labels);
+    const input = new ByteReader(out.u8(3).toBytes().subarray(1), 1);
+    expect(serde.deserialize(input, labels.length)).toEqual(labels);
+    expect(input.u8()).toBe(3);
+  });
+});
