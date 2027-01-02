@@ -127,9 +127,9 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       throw new RangeError('dimension mismatch');
     }
     this.checkNIncrease(1);
+    // Reading or converting coordinates can throw. Finish before compaction consumes randomness.
+    const p = this.copyPoint(point);
     this.compactAsNeeded();
-    const p = this.newPoint(this.dim);
-    for (let i = 0; i < this.dim; ++i) p[i] = point[i]!;
     this.levels[0]!.push(p);
     ++this.numRetained;
     ++this.n;
@@ -174,8 +174,7 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
     if (point === null || typeof point !== 'object' || point.length !== this.dim) {
       throw new RangeError('dimension mismatch');
     }
-    const q = this.newPoint(this.dim);
-    for (let i = 0; i < this.dim; ++i) q[i] = point[i]!;
+    const q = this.copyPoint(point);
     const round = this.round;
     const n = round(this.n);
     let density = 0;
@@ -187,6 +186,16 @@ export abstract class DensitySketchBase<P extends DensityPointArray> {
       }
     }
     return density;
+  }
+
+  private copyPoint(point: ArrayLike<number>): P {
+    const copy = this.newPoint(this.dim);
+    if (ArrayBuffer.isView(point)) {
+      copy.set(point);
+    } else {
+      for (let i = 0; i < this.dim; ++i) copy[i] = point[i]!;
+    }
+    return copy;
   }
 
   private checkNIncrease(increase: number): void {

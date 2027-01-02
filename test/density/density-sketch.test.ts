@@ -28,6 +28,27 @@ class SphericalKernel implements DensityKernel {
 }
 
 describe('DensitySketch (C++ density_sketch_test)', () => {
+  for (const Sketch of [DensitySketch, DensityFloatSketch]) {
+    it(`keeps a full ${Sketch.name} intact when reading a coordinate fails`, () => {
+      const sk = new Sketch({ k: 2, dim: 2, random: new Xoshiro128Random(0) });
+      const point = new Float64Array([1, 2]);
+      sk.update(point);
+      point[0] = 3;
+      sk.update(point);
+      expect(sk.getEstimate(new Float32Array([1, 2]))).toBeGreaterThan(0.5);
+      const before = sk.serialize();
+      const invalid = {
+        length: 2,
+        0: 1,
+        get 1(): number {
+          throw new Error('coordinate unavailable');
+        },
+      };
+      expect(() => sk.update(invalid)).toThrow('coordinate unavailable');
+      expect(sk.serialize()).toEqual(before);
+    });
+  }
+
   it('empty', () => {
     const sk = new DensityFloatSketch({ k: 10, dim: 3 });
     expect(sk.isEmpty()).toBe(true);
