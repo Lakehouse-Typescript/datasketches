@@ -307,7 +307,13 @@ export class UpdateThetaSketch extends ThetaSketch {
   compact(ordered = true, trim = false): CompactThetaSketch {
     if (!trim) return CompactThetaSketch.fromSketch(this, ordered);
     if (this.isEmpty()) {
-      return new CompactThetaSketch(true, true, this.seedHash, this.getTheta64(), new BigUint64Array(0));
+      return CompactThetaSketch.fromParts(
+        true,
+        true,
+        this.seedHash,
+        this.getTheta64(),
+        new BigUint64Array(0),
+      );
     }
     const t = this.table;
     let buf = collectEntries<never>(t.words, null, null, undefined, t.numEntries);
@@ -319,7 +325,7 @@ export class UpdateThetaSketch extends ThetaSketch {
       buf = collectEntries<never>(t.words, null, theta, undefined, nominalSize);
     }
     if (ordered) sortEntries(buf.keys, null);
-    return new CompactThetaSketch(false, ordered, this.seedHash, theta, buf.keys);
+    return CompactThetaSketch.fromParts(false, ordered, this.seedHash, theta, buf.keys);
   }
 
   /** @internal */
@@ -355,7 +361,17 @@ export class CompactThetaSketch extends ThetaSketch {
    * {@link UpdateThetaSketch.compact}, set operations or {@link CompactThetaSketch.deserialize}.
    * @internal
    */
-  constructor(
+  static fromParts(
+    isEmpty: boolean,
+    isOrdered: boolean,
+    seedHash: number,
+    theta: bigint,
+    entries: BigUint64Array,
+  ): CompactThetaSketch {
+    return new CompactThetaSketch(isEmpty, isOrdered, seedHash, theta, entries);
+  }
+
+  private constructor(
     isEmpty: boolean,
     isOrdered: boolean,
     seedHash: number,
@@ -678,14 +694,14 @@ function validated(
   entries: BigUint64Array,
 ): CompactThetaSketch {
   checkEntries(wordsOf(entries), entries.length, theta, isOrdered);
-  return new CompactThetaSketch(isEmpty, isOrdered, seedHash, theta, entries);
+  return CompactThetaSketch.fromParts(isEmpty, isOrdered, seedHash, theta, entries);
 }
 
 /** Serial versions 1 and 2: validated, ordered if the entries are actually in ascending order. */
 function legacy(seedHash: number, theta: bigint, entries: BigUint64Array): CompactThetaSketch {
   const words = wordsOf(entries);
   checkEntries(words, entries.length, theta, false);
-  return new CompactThetaSketch(false, isAscending(words, entries.length), seedHash, theta, entries);
+  return CompactThetaSketch.fromParts(false, isAscending(words, entries.length), seedHash, theta, entries);
 }
 
 function checkMemorySize(actual: number, expected: number): void {

@@ -398,7 +398,7 @@ function filterSketch<S>(
       outSummaries.push(copy(s));
     }
   }
-  return new CompactTupleSketch<S>(
+  return CompactTupleSketch.fromParts<S>(
     !sketch.isEstimationMode() && outKeys.length === 0,
     sketch.isOrdered(),
     sketch.getSeedHash(),
@@ -427,7 +427,18 @@ export class CompactTupleSketch<S> extends TupleSketch<S> {
    * Creates a compact sketch from its parts (keys and aligned summaries).
    * @internal
    */
-  constructor(
+  static fromParts<S>(
+    isEmpty: boolean,
+    isOrdered: boolean,
+    seedHash: number,
+    theta: bigint,
+    keys: BigUint64Array,
+    summaries: (S | undefined)[],
+  ): CompactTupleSketch<S> {
+    return new CompactTupleSketch<S>(isEmpty, isOrdered, seedHash, theta, keys, summaries);
+  }
+
+  private constructor(
     isEmpty: boolean,
     isOrdered: boolean,
     seedHash: number,
@@ -719,5 +730,5 @@ function deserializeJavaLegacy<S>(
     checkEntries(kw, count, theta, false);
   }
   // the legacy format has no ordered flag
-  return new CompactTupleSketch<S>(isEmpty, keys.length <= 1, expectedSeedHash, theta, keys, summaries);
+  return CompactTupleSketch.fromParts<S>(isEmpty, keys.length <= 1, expectedSeedHash, theta, keys, summaries);
 }

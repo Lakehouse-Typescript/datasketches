@@ -496,7 +496,19 @@ export class ArrayOfDoublesCompactSketch extends ArrayOfDoublesSketch {
    * Creates a compact sketch from its parts.
    * @internal
    */
-  constructor(
+  static fromParts(
+    numValues: number,
+    isEmpty: boolean,
+    isOrdered: boolean,
+    seedHash: number,
+    theta: bigint,
+    keys: BigUint64Array,
+    summaries: (Float64Array | undefined)[],
+  ): ArrayOfDoublesCompactSketch {
+    return new ArrayOfDoublesCompactSketch(numValues, isEmpty, isOrdered, seedHash, theta, keys, summaries);
+  }
+
+  private constructor(
     numValues: number,
     isEmpty: boolean,
     isOrdered: boolean,
@@ -696,7 +708,15 @@ function makeCompactFactory(numValues: number) {
     keys: BigUint64Array,
     summaries: (Float64Array | undefined)[] | null,
   ): ArrayOfDoublesCompactSketch =>
-    new ArrayOfDoublesCompactSketch(numValues, isEmpty, isOrdered, seedHash, theta, keys, summaries ?? []);
+    ArrayOfDoublesCompactSketch.fromParts(
+      numValues,
+      isEmpty,
+      isOrdered,
+      seedHash,
+      theta,
+      keys,
+      summaries ?? [],
+    );
 }
 
 /** Options of {@link ArrayOfDoublesUnion}. */

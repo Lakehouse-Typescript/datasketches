@@ -39,7 +39,7 @@ export function makeCompactTupleSketch<S>(
   keys: BigUint64Array,
   summaries: (S | undefined)[] | null,
 ): CompactTupleSketch<S> {
-  return new CompactTupleSketch<S>(isEmpty, isOrdered, seedHash, theta, keys, summaries ?? []);
+  return CompactTupleSketch.fromParts<S>(isEmpty, isOrdered, seedHash, theta, keys, summaries ?? []);
 }
 
 function handlerOf<S>(policy: TupleSetOperationPolicy<S> | null, copy: (s: S) => S): SummaryHandler<S> {

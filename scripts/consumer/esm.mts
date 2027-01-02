@@ -2,7 +2,10 @@
 // (package self-reference through the "exports" map; run after `npm run build`).
 import {
   BloomFilter,
+  DensitySketch,
   CompactThetaSketch,
+  CompactTupleSketch,
+  ArrayOfDoublesCompactSketch,
   HllSketch,
   KllDoublesSketch,
   KllSketch,
@@ -43,3 +46,17 @@ const bloom = BloomFilter.createByAccuracy(1000, 0.01);
 const seen: boolean = bloom.query('x');
 
 export const results = [estimate, bytes, q, w, seen];
+
+type DensityBase = import('datasketches/density').DensitySketchBase<Float64Array>;
+export const density: DensityBase = new DensitySketch({ k: 32, dim: 2 });
+// @ts-expect-error The base is an instance type only.
+export type BaseConstructor = typeof import('datasketches').DensitySketchBase;
+// @ts-expect-error Both entry points expose the same instance type.
+export type FamilyConstructor = typeof import('datasketches/density').DensitySketchBase;
+// @ts-expect-error Compaction creates a valid sketch.
+new CompactThetaSketch();
+
+// @ts-expect-error Tuple compaction aligns keys and summaries.
+new CompactTupleSketch();
+// @ts-expect-error Array summary dimensions come from the source sketch.
+new ArrayOfDoublesCompactSketch();

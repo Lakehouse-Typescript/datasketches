@@ -37,7 +37,7 @@ export function makeCompactThetaSketch(
   theta: bigint,
   keys: BigUint64Array,
 ): CompactThetaSketch {
-  return new CompactThetaSketch(isEmpty, isOrdered, seedHash, theta, keys);
+  return CompactThetaSketch.fromParts(isEmpty, isOrdered, seedHash, theta, keys);
 }
 
 /**
