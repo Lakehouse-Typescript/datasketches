@@ -17,6 +17,12 @@ export interface SerDe<T> {
   sizeOfItem(item: T): number;
 }
 
+function checkCount(count: number): void {
+  if (!Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) {
+    throw new SketchFormatError(`invalid item count: ${count}`);
+  }
+}
+
 /** 64-bit IEEE-754 doubles. C++ `serde<double>`, Java `ArrayOfDoublesSerDe`. */
 export class Float64SerDe implements SerDe<number> {
   /** Writes `items` to `out`. */
@@ -25,6 +31,7 @@ export class Float64SerDe implements SerDe<number> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): number[] {
+    checkCount(count);
     input.need(count * 8, 'doubles');
     const r = new Array<number>(count);
     if (count < 64) {
@@ -50,6 +57,7 @@ export class Float32SerDe implements SerDe<number> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): number[] {
+    checkCount(count);
     input.need(count * 4, 'floats');
     const r = new Array<number>(count);
     if (count < 64) {
@@ -78,6 +86,7 @@ export class Int64SerDe implements SerDe<bigint> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): bigint[] {
+    checkCount(count);
     input.need(count * 8, 'longs');
     const r = new Array<bigint>(count);
     if (count < 64) {
@@ -104,11 +113,13 @@ export class Int64NumberSerDe implements SerDe<number> {
   serialize(out: ByteWriter, items: readonly number[]): void {
     for (const v of items) {
       if (!Number.isSafeInteger(v)) throw new RangeError(`not a safe integer: ${v}`);
-      out.i64(BigInt(v));
+      // Floor sign-extends the high word for negative values with a nonzero low word.
+      out.u32(v).i32(Math.floor(v / 4294967296));
     }
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): number[] {
+    checkCount(count);
     input.need(count * 8, 'longs');
     const r = new Array<number>(count);
     for (let i = 0; i < count; i++) r[i] = input.i64n('long item');
@@ -133,6 +144,7 @@ export class Int32SerDe implements SerDe<number> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): number[] {
+    checkCount(count);
     input.need(count * 4, 'ints');
     const r = new Array<number>(count);
     // Avoid creating a view for small batches. Larger batches have already
@@ -165,6 +177,8 @@ export class StringSerDe implements SerDe<string> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): string[] {
+    checkCount(count);
+    input.need(count * 4, 'string length prefixes');
     const r = new Array<string>(count);
     for (let i = 0; i < count; i++) {
       const len = input.u32();
@@ -207,6 +221,8 @@ export class Utf16StringSerDe implements SerDe<string> {
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): string[] {
+    checkCount(count);
+    input.need(count * 4, 'string length prefixes');
     const r = new Array<string>(count);
     const codes: number[] = [];
     for (let i = 0; i < count; i++) r[i] = input.utf16(codes);

@@ -172,8 +172,46 @@ describe('SerDe', () => {
       values.splice(0, 3, -0, Infinity, NaN);
       check(new Float32SerDe(), values);
       check(new Float64SerDe(), values);
-      check(new Int64SerDe(), Array.from({ length }, (_, i) => BigInt(i) - 2n ** 63n));
+      check(
+        new Int64SerDe(),
+        Array.from({ length }, (_, i) => BigInt(i) - 2n ** 63n),
+      );
     }
+  });
+
+  it('rejects invalid counts before reading any items', () => {
+    for (const serde of [
+      new Float32SerDe(),
+      new Float64SerDe(),
+      new Int32SerDe(),
+      new Int64SerDe(),
+      new Int64NumberSerDe(),
+      new StringSerDe(),
+      new Utf16StringSerDe(),
+    ]) {
+      const reader = new ByteReader(new Uint8Array(8));
+      for (const count of [-1, 0.5, NaN, Infinity, 3]) {
+        expect(() => serde.deserialize(reader, count)).toThrow(SketchFormatError);
+        expect(reader.position).toBe(0);
+      }
+    }
+  });
+
+  it('writes safe integers exactly across signed word boundaries', () => {
+    const word = 2 ** 32;
+    const values = [
+      Number.MIN_SAFE_INTEGER,
+      -word - 1,
+      -word,
+      -word + 1,
+      -1,
+      0,
+      word,
+      Number.MAX_SAFE_INTEGER,
+    ];
+    expect(serializeItems(new Int64NumberSerDe(), values)).toEqual(
+      serializeItems(new Int64SerDe(), values.map(BigInt)),
+    );
   });
 
   it('round-trips each built-in SerDe', () => {
