@@ -149,6 +149,33 @@ describe('SerDe', () => {
     expect(r.remaining).toBe(0);
     return out;
   }
+  it('rejects signed long overflow in either direction', () => {
+    const serde = new Int64SerDe();
+    for (const value of [2n ** 63n, -(2n ** 63n) - 1n]) {
+      expect(() => serde.serialize(new ByteWriter(), [value])).toThrow(RangeError);
+    }
+  });
+
+  it('reads numeric batches from unaligned windows at the bulk threshold', () => {
+    function check<T>(serde: SerDe<T>, items: T[]) {
+      const writer = new ByteWriter().u8(1);
+      serde.serialize(writer, items);
+      const bytes = writer.u8(42).toBytes();
+      const reader = new ByteReader(bytes, 1);
+      expect(serde.deserialize(reader, items.length)).toEqual(items);
+      expect(reader.u8()).toBe(42);
+      const short = new ByteReader(bytes.subarray(1, -2));
+      expect(() => serde.deserialize(short, items.length)).toThrow(SketchFormatError);
+    }
+    for (const length of [63, 64, 129]) {
+      const values = Array.from({ length }, (_, i) => (i - 32) / 4);
+      values.splice(0, 3, -0, Infinity, NaN);
+      check(new Float32SerDe(), values);
+      check(new Float64SerDe(), values);
+      check(new Int64SerDe(), Array.from({ length }, (_, i) => BigInt(i) - 2n ** 63n));
+    }
+  });
+
   it('round-trips each built-in SerDe', () => {
     expect(roundTrip(new Float64SerDe(), [1.5, -0, Infinity, 1e-300])).toEqual([1.5, -0, Infinity, 1e-300]);
     expect(roundTrip(new Float32SerDe(), [1.5, -2])).toEqual([1.5, -2]);

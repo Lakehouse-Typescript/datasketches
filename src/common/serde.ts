@@ -27,7 +27,13 @@ export class Float64SerDe implements SerDe<number> {
   deserialize(input: ByteReader, count: number): number[] {
     input.need(count * 8, 'doubles');
     const r = new Array<number>(count);
-    for (let i = 0; i < count; i++) r[i] = input.f64();
+    if (count < 64) {
+      for (let i = 0; i < count; i++) r[i] = input.f64();
+    } else {
+      const bytes = input.bytesView(count * 8);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < count; i++) r[i] = view.getFloat64(i * 8, true);
+    }
     return r;
   }
   /** Serialized size of one item in bytes. */
@@ -46,7 +52,13 @@ export class Float32SerDe implements SerDe<number> {
   deserialize(input: ByteReader, count: number): number[] {
     input.need(count * 4, 'floats');
     const r = new Array<number>(count);
-    for (let i = 0; i < count; i++) r[i] = input.f32();
+    if (count < 64) {
+      for (let i = 0; i < count; i++) r[i] = input.f32();
+    } else {
+      const bytes = input.bytesView(count * 4);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < count; i++) r[i] = view.getFloat32(i * 4, true);
+    }
     return r;
   }
   /** Serialized size of one item in bytes. */
@@ -55,17 +67,26 @@ export class Float32SerDe implements SerDe<number> {
   }
 }
 
-/** Signed 64-bit integers as bigint. C++ `serde<int64_t>`, Java `ArrayOfLongsSerDe`. */
+/** Signed 64-bit integers as bigint. Serialization throws RangeError on overflow. C++ `serde<int64_t>`, Java `ArrayOfLongsSerDe`. */
 export class Int64SerDe implements SerDe<bigint> {
   /** Writes `items` to `out`. */
   serialize(out: ByteWriter, items: readonly bigint[]): void {
-    for (const v of items) out.i64(v);
+    for (const v of items) {
+      if (BigInt.asIntN(64, v) !== v) throw new RangeError(`not a signed 64-bit integer: ${v}`);
+      out.i64(v);
+    }
   }
   /** Reads `count` items from `input`. @throws SketchFormatError if the input is truncated */
   deserialize(input: ByteReader, count: number): bigint[] {
     input.need(count * 8, 'longs');
     const r = new Array<bigint>(count);
-    for (let i = 0; i < count; i++) r[i] = input.i64();
+    if (count < 64) {
+      for (let i = 0; i < count; i++) r[i] = input.i64();
+    } else {
+      const bytes = input.bytesView(count * 8);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < count; i++) r[i] = view.getBigInt64(i * 8, true);
+    }
     return r;
   }
   /** Serialized size of one item in bytes. */
