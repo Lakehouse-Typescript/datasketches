@@ -313,9 +313,8 @@ export class QuantilesSortedView<T> {
   getQuantile(rank: number, inclusive = true): T {
     if (this.items.length === 0) throw new Error(EMPTY_MESSAGE);
     checkRank(rank);
-    const x = rank * this.totalWeight;
-    const weight = Math.trunc(inclusive ? Math.ceil(x) : x);
-    const idx = inclusive ? this.lowerBoundWeight(weight) : this.upperBoundWeight(weight);
+    // Compare in getRank's domain. For example, (7 / 100) * 100 exceeds 7.
+    const idx = inclusive ? this.lowerBoundWeight(rank) : this.upperBoundWeight(rank);
     if (idx === this.items.length) return this.items[this.items.length - 1]!;
     return this.items[idx]!;
   }
@@ -326,12 +325,13 @@ export class QuantilesSortedView<T> {
     const length = rankCount(ranks);
     const result = new Array<T>(length);
     const n = this.items.length;
-    if (length < 16 || length * 2 < n) {
+    if (length < 16 || length * 4 < n) {
       for (let i = 0; i < length; i++) result[i] = this.getQuantile(ranks[i]!, inclusive);
       return result;
     }
     let cursor = 0;
     let previous = 0;
+    let boundary = this.weights[0]! / this.totalWeight;
     // For dense percentile grids, walk the cumulative weights once. Switch back
     // to binary search on the first decrease, without rereading the input.
     for (let i = 0; i < length; i++) {
@@ -343,13 +343,8 @@ export class QuantilesSortedView<T> {
         break;
       }
       previous = rank;
-      const x = rank * this.totalWeight;
-      const weight = inclusive ? Math.ceil(x) : Math.trunc(x);
-      while (
-        cursor < n - 1 &&
-        (inclusive ? this.weights[cursor]! < weight : this.weights[cursor]! <= weight)
-      ) {
-        cursor++;
+      while (cursor < n - 1 && (inclusive ? boundary < rank : boundary <= rank)) {
+        boundary = this.weights[++cursor]! / this.totalWeight;
       }
       result[i] = this.items[cursor]!;
     }
@@ -434,25 +429,25 @@ export class QuantilesSortedView<T> {
     return lo;
   }
 
-  /** first index with cumWeight >= w */
+  /** first index with normalized cumWeight >= w */
   private lowerBoundWeight(w: number): number {
     let lo = 0;
     let hi = this.weights.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (this.weights[mid]! < w) lo = mid + 1;
+      if (this.weights[mid]! / this.totalWeight < w) lo = mid + 1;
       else hi = mid;
     }
     return lo;
   }
 
-  /** first index with cumWeight > w */
+  /** first index with normalized cumWeight > w */
   private upperBoundWeight(w: number): number {
     let lo = 0;
     let hi = this.weights.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (w < this.weights[mid]!) hi = mid;
+      if (w < this.weights[mid]! / this.totalWeight) hi = mid;
       else lo = mid + 1;
     }
     return lo;
